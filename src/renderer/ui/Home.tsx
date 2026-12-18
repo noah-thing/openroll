@@ -7,6 +7,8 @@ import { Icon } from "./kit/Icon";
 import { Credit } from "./Credit";
 import logo from "../assets/logo.png?url";
 import { InboxButton } from "./Inbox";
+import { SettingsButton } from "./SettingsButton";
+import { useSettings } from "../state/settings";
 
 interface Props {
   onOpen(project: Project, path: string): void;
@@ -27,9 +29,16 @@ export function Home({ onOpen, onNew }: Props) {
   const [menu, setMenu] = useState<{ x: number; y: number; project: RecentProject } | null>(null);
   const [history, setHistory] = useState<RecentProject | null>(null);
 
+  const projectsDir = useSettings().projectsDir;
   useEffect(() => {
-    void window.openroll.projects.list().then(setProjects);
-  }, []);
+    window.openroll.projects.list().then(
+      list => {
+        setProjects(list);
+        setError(null);
+      },
+      async () => setError(`OpenRoll can't open your projects folder, ${await window.openroll.projects.dir()}. Connect the drive it is on, or choose another folder in Settings.`),
+    );
+  }, [projectsDir]);
 
   useEffect(() => {
     if (!menu) return;
@@ -76,6 +85,7 @@ export function Home({ onOpen, onNew }: Props) {
         <span className="spacer" />
         <Credit />
         <InboxButton />
+        <SettingsButton />
       </header>
       <main className="home-main">
         <section className="home-start">

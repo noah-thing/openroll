@@ -89,8 +89,9 @@ export default async function ({ page, shot }) {
   await page.waitForSelector(".versions-list li");
   await shot("smart-06-versions");
   check("a named version is listed", (await page.locator(".versions-name").first().innerText()) === "Vertical cut");
-  await page.keyboard.press("Escape").catch(() => {});
-  await page.click('[aria-label="Saved versions"] [aria-label="Close"]');
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+  check("escape closes the versions, with the name field in focus", (await page.locator('[aria-label="Saved versions"]').count()) === 0);
   await page.evaluate(() => window.__or.editor.apply("Test change", p => ({ ...p, name: "Changed" })));
   await page.keyboard.press(`${mod}+k`);
   await page.waitForSelector(".cmdbar");

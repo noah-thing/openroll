@@ -11,6 +11,8 @@ interface SliderProps {
   /** Value the double click resets to. */
   reset?: number;
   format?(v: number): string;
+  /** For a slider whose value is not the number shown, such as a log scale: turns what was typed into a value. */
+  parse?(typed: number): number;
   /** Sits before the label, e.g. a keyframe diamond. */
   lead?: ReactNode;
   onChange(v: number): void;
@@ -18,7 +20,7 @@ interface SliderProps {
 }
 
 /** Label, track and a number you can drag or type into. Double click resets. */
-export function Slider({ label, value, min, max, step = 1, unit = "", reset, format, lead, onChange, onCommit }: SliderProps) {
+export function Slider({ label, value, min, max, step = 1, unit = "", reset, format, parse, lead, onChange, onCommit }: SliderProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [typing, setTyping] = useState(false);
   const p = Math.min(1, Math.max(0, (value - min) / (max - min)));
@@ -79,12 +81,13 @@ export function Slider({ label, value, min, max, step = 1, unit = "", reset, for
         <input
           className="field-input num"
           autoFocus
-          defaultValue={String(Math.round(value * 100) / 100)}
+          defaultValue={parse ? String(parseFloat(shown)) : String(Math.round(value * 100) / 100)}
           onFocus={e => e.currentTarget.select()}
           onBlur={e => {
-            const v = parseFloat(e.currentTarget.value);
+            const typed = parseFloat(e.currentTarget.value.replace(",", "."));
+            const v = parse ? parse(typed) : typed;
             if (!Number.isNaN(v)) {
-              onChange(clampStep(v));
+              onChange(parse ? Math.min(max, Math.max(min, v)) : clampStep(v));
               onCommit?.();
             }
             setTyping(false);

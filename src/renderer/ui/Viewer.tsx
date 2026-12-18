@@ -4,6 +4,7 @@ import { useEditor, useFrame } from "../lib/hooks";
 import { timecode } from "../lib/format";
 import type { Editor } from "../state/editor";
 import { useSettings } from "../state/settings";
+import { togglePlay } from "../state/transport";
 import { QUALITY_SCALE } from "../../shared/settings";
 import { Icon } from "./kit/Icon";
 import { ToolBoxes } from "./ToolBoxes";
@@ -119,7 +120,7 @@ export function Viewer({ editor }: { editor: Editor }) {
           <button className="iconbtn" title="Previous edit (Up)" onClick={() => editor.jumpEdit(-1)}>
             <Icon name="prev" size={16} />
           </button>
-          <button className="play" title={playing ? "Pause (Space)" : "Play (Space)"} onClick={() => player?.toggle()}>
+          <button className="play" title={playing ? "Pause (Space)" : "Play (Space)"} onClick={() => togglePlay(editor)}>
             <Icon name={playing ? "pause" : "play"} size={16} />
           </button>
           <button className="iconbtn" title="Next edit (Down)" onClick={() => editor.jumpEdit(1)}>

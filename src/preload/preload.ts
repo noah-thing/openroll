@@ -159,6 +159,8 @@ const api: OpenRollApi = {
   },
   setTitle: title => ipcRenderer.send("window:title", title),
   setDirty: dirty => ipcRenderer.send("window:dirty", dirty),
+  saveFailed: () => ipcRenderer.send("window:save-failed"),
+  confirmUnsaved: () => ipcRenderer.invoke("window:confirm-unsaved"),
   qa: process.env.OPENROLL_QA ? { allow: paths => ipcRenderer.invoke("qa:allow", paths) } : undefined,
 };
 

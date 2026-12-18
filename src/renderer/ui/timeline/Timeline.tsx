@@ -683,6 +683,7 @@ export function Timeline({ editor, cache }: { editor: Editor; cache: MediaCache 
           max={1000}
           value={Math.round((Math.log(pps / MIN_PPS) / Math.log(MAX_PPS / MIN_PPS)) * 1000)}
           onChange={e => zoomNow(MIN_PPS * (MAX_PPS / MIN_PPS) ** (Number(e.target.value) / 1000))}
+          onPointerUp={e => e.currentTarget.blur()}
           aria-label="Timeline zoom"
         />
         <button className="iconbtn" title={titled("Zoom in", "zoom-in", mac)} onClick={() => zoomBy(1.5)}>

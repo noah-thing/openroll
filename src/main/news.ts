@@ -42,9 +42,10 @@ export class News {
       readFile(this.file("news-cache.json"), "utf8").then(t => parseFeed(JSON.parse(t), this.parseOptions)).catch(() => []),
       readFile(this.file("news-read.json"), "utf8").then(t => JSON.parse(t) as unknown).catch(() => []),
     ]);
+    // Before the pictures, which can take a while: the page asks for the list in the meantime.
+    if (Array.isArray(read)) for (const id of read) if (typeof id === "string") this.read.add(id);
     this.items = this.visible(cached);
     await this.loadImages(this.items);
-    if (Array.isArray(read)) for (const id of read) if (typeof id === "string") this.read.add(id);
     // A local test feed is read at once; the real one waits until startup work is done.
     setTimeout(() => void this.refresh(), process.env.OPENROLL_NEWS_FEED ? 500 : 15_000).unref();
     this.timer = setInterval(() => void this.refresh(), EVERY);
@@ -54,6 +55,12 @@ export class News {
   private visible(items: NewsItem[]): NewsItem[] {
     const ctx = { version: app.getVersion(), platform: process.platform, now: Date.now() };
     return newestFirst(items.filter(i => appliesTo(i, ctx)));
+  }
+
+  /** The setting changed: empty the bell, or fill it without waiting for the next check. */
+  toggled(): void {
+    this.send(this.list().items);
+    void this.refresh();
   }
 
   async refresh(): Promise<void> {

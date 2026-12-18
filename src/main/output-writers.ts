@@ -82,7 +82,13 @@ export class OutputWriters {
 
   /** On quit, so an export that was running leaves no half written file beside the person's folder. */
   discardAll(): void {
-    for (const w of this.writers.values()) rmSync(w.tmp, { force: true });
+    for (const w of this.writers.values()) {
+      try {
+        rmSync(w.tmp, { force: true, maxRetries: 3, retryDelay: 100 });
+      } catch {
+        // Windows keeps a file that ffmpeg still has open. Quitting matters more than the leftover.
+      }
+    }
     this.writers.clear();
   }
 }

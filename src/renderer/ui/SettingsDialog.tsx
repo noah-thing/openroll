@@ -1,11 +1,13 @@
 import { AgentConnect } from "./AgentSettings";
 import { useEffect, useState } from "react";
-import type { CacheInfo } from "../../shared/api";
+import type { CacheInfo, UpdateState } from "../../shared/api";
 import type { PreviewQuality } from "../../shared/settings";
 import { agentContext } from "../agent/host";
 import { bytes } from "../lib/format";
 import { derived } from "../state/derived-media";
+import { shortcutEvents } from "../state/commands";
 import { updateSettings, useSettings } from "../state/settings";
+import { openDialog } from "../state/smart-events";
 import type { ProxyMode } from "../../engine/proxy-policy";
 import { Segmented } from "./kit/Field";
 import { Icon } from "./kit/Icon";
@@ -147,13 +149,6 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
             <h3>General</h3>
             <div className="set-row">
               <div>
-                <b>Install updates automatically</b>
-                <small>New versions download in the background and install when you quit. When off, you get a message and choose when to install.</small>
-              </div>
-              <Switch label="Install updates automatically" value={s.autoUpdate} onChange={autoUpdate => updateSettings({ autoUpdate })} />
-            </div>
-            <div className="set-row">
-              <div>
                 <b>Messages from the OpenRoll team</b>
                 <small>News and tips in the bell. The app reads one public file a few times a day and sends nothing about you.</small>
               </div>
@@ -181,7 +176,92 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
               <Switch label="Reduce motion" value={s.reduceMotion} onChange={reduceMotion => updateSettings({ reduceMotion })} />
             </div>
           </section>
+
+          <section>
+            <h3>Updates and help</h3>
+            <VersionRow />
+            <div className="set-row">
+              <div>
+                <b>Install updates automatically</b>
+                <small>New versions download in the background and install when you quit. When off, you get a message and choose when to install.</small>
+              </div>
+              <Switch label="Install updates automatically" value={s.autoUpdate} onChange={autoUpdate => updateSettings({ autoUpdate })} />
+            </div>
+            <div className="set-row">
+              <div>
+                <b>Something not working?</b>
+                <small>Write down what happened and send it on GitHub. You see everything in the report first.</small>
+              </div>
+              <div className="set-actions">
+                <button className="textbtn" onClick={() => openDialog("report")}>
+                  Report a problem
+                </button>
+              </div>
+            </div>
+            {agentContext.editor && (
+              <div className="set-row">
+                <div>
+                  <b>Keyboard shortcuts</b>
+                  <small>Every key and mouse gesture in the editor.</small>
+                </div>
+                <div className="set-actions">
+                  <button
+                    className="textbtn"
+                    onClick={() => {
+                      onClose();
+                      shortcutEvents.dispatchEvent(new Event("open"));
+                    }}
+                  >
+                    Show
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function updateLine(u: UpdateState): string {
+  switch (u.status) {
+    case "checking": return "Checking for updates…";
+    case "current": return "You have the latest version.";
+    case "unreachable": return "Could not check for updates. Try again later.";
+    case "downloading": return `Downloading ${u.version}, ${Math.round((u.progress ?? 0) * 100)}%`;
+    case "ready": return `${u.version} is downloaded. Restart to finish.`;
+    case "available":
+    case "manual": return `${u.version} is available.`;
+    default: return "Free and open source.";
+  }
+}
+
+function VersionRow() {
+  const [update, setUpdate] = useState<UpdateState>({ status: "idle" });
+  useEffect(() => {
+    void window.openroll.updates.state().then(setUpdate);
+    return window.openroll.updates.onState(setUpdate);
+  }, []);
+  return (
+    <div className="set-row">
+      <div>
+        <b>OpenRoll {window.openroll.versions.app}</b>
+        <small role="status">{updateLine(update)}</small>
+      </div>
+      <div className="set-actions">
+        {update.status === "ready" ? (
+          <button className="export" onClick={() => void window.openroll.updates.installNow()}>
+            Restart
+          </button>
+        ) : (
+          <button className="textbtn" disabled={update.status === "checking" || update.status === "downloading"} onClick={() => void window.openroll.updates.check()}>
+            Check for updates
+          </button>
+        )}
+        <button className="textbtn" onClick={() => openDialog("about")}>
+          About
+        </button>
       </div>
     </div>
   );

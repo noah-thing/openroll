@@ -73,6 +73,10 @@ export class Control {
     this.clients.get(id)?.socket.destroy();
   }
 
+  disconnectAll(): void {
+    for (const c of [...this.clients.values()]) c.socket.destroy();
+  }
+
   private accept(socket: Socket): void {
     let buffer = "";
     let clientId = 0;

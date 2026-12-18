@@ -3,6 +3,7 @@ import { deleteItems, duplicateItems, split } from "../../core/edit";
 import { createProject, findItem, itemEnd, type MediaRef, type Micros, type Project } from "../../core/project";
 import { Player } from "../../engine/player";
 import { derived } from "./derived-media";
+import { LOCKED } from "./timeline-actions";
 
 export type Listener = () => void;
 
@@ -215,7 +216,7 @@ export class Editor {
     if (this.apply(n === 1 ? "Delete clip" : `Delete ${n} clips`, p => deleteItems(p, this.selection))) {
       this.selection = [];
       this.toast(n === 1 ? "Clip deleted" : `${n} clips deleted`, { undo: true });
-    }
+    } else this.toast(LOCKED);
   }
 
   duplicateSelection(): void {

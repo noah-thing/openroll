@@ -32,7 +32,7 @@ export function ShapeInspector({ editor, item }: { editor: Editor; item: ShapeIt
         {s.kind !== "line" && <Slider label="Height" value={item.height} min={20} max={2400} onChange={v => size("Resize", { height: v }, "h")} onCommit={done} />}
         {s.kind === "rect" && <Slider label="Corners" value={s.radius ?? 0} min={0} max={Math.round(Math.min(item.width, item.height) / 2)} reset={24} onChange={v => style("Corner radius", { radius: v }, "radius")} onCommit={done} />}
         {s.kind === "line" && <Slider label="Thickness" value={s.thickness ?? 10} min={2} max={80} reset={10} onChange={v => style("Line thickness", { thickness: v }, "thick")} onCommit={done} />}
-        {s.kind === "sticker" && <Slider label="Line weight" value={s.weight ?? 1} min={0.5} max={2} step={0.05} reset={1} format={v => `${Math.round(v * 100)}%`} onChange={v => style("Line weight", { weight: v }, "weight")} onCommit={done} />}
+        {s.kind === "sticker" && <Slider label="Line weight" value={(s.weight ?? 1) * 100} min={50} max={200} step={5} unit="%" reset={100} onChange={v => style("Line weight", { weight: v / 100 }, "weight")} onCommit={done} />}
       </Section>
       {solid && (
         <Section title="Outline">

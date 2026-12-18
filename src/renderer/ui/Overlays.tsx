@@ -5,12 +5,11 @@ import { SettingsDialog } from "./SettingsDialog";
 import { UpdateNotice } from "./UpdateNotice";
 import { NewsPopup, NewsToasts, WhatsNewDialog } from "./Inbox";
 import { inbox } from "../state/inbox";
-
-type Which = "settings" | "report" | "about" | null;
+import { dialogEvents, type AppDialog } from "../state/smart-events";
 
 /** Dialogs the menu can open from any screen, and the update notice. */
 export function Overlays() {
-  const [open, setOpen] = useState<Which>(null);
+  const [open, setOpen] = useState<AppDialog | null>(null);
   useEffect(() => inbox.start(), []);
 
   useEffect(
@@ -20,6 +19,12 @@ export function Overlays() {
       }),
     [],
   );
+
+  useEffect(() => {
+    const onOpen = (e: Event) => setOpen((e as CustomEvent<AppDialog>).detail);
+    dialogEvents.addEventListener("open", onOpen);
+    return () => dialogEvents.removeEventListener("open", onOpen);
+  }, []);
 
   useEffect(() => {
     // Cmd+, on macOS arrives through the menu; Ctrl+, is the same on the other systems.

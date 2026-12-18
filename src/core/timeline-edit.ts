@@ -193,7 +193,7 @@ export function rippleDeleteItems(p: Project, ids: string[]): Project {
 export function reverseItems(p: Project, ids: string[]): Project {
   const hit = ids.filter(id => {
     const f = findItem(p, id);
-    return f && f.item.type === "media" && p.media[f.item.mediaId]?.kind !== "image" && !f.item.freeze;
+    return f && !f.track.locked && f.item.type === "media" && p.media[f.item.mediaId]?.kind !== "image" && !f.item.freeze;
   });
   if (!hit.length) return p;
   const next = draft(p);

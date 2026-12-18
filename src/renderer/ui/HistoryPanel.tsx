@@ -5,10 +5,9 @@ import { openSmart, smartEvents } from "../state/smart-events";
 import { Icon } from "./kit/Icon";
 import "../styles/smart.css";
 
-export function HistoryButton({ editor }: { editor: Editor }) {
-  const steps = useEditor(editor, e => e.history.undoLabel);
+export function HistoryButton() {
   return (
-    <button className="iconbtn" title="Undo history" aria-label="Undo history" disabled={!steps && !editor.history.redoLabel} onClick={() => openSmart("history")}>
+    <button className="iconbtn" title="Undo history and versions" aria-label="Undo history" onClick={() => openSmart("history")}>
       <Icon name="history" />
     </button>
   );
@@ -73,6 +72,15 @@ export function HistoryPanel({ editor }: { editor: Editor }) {
       </ol>
       {!labels.length && <p className="histnote">Edits you make show up here.</p>}
       {labels.length > 0 && <p className="histnote">Steps after the one you pick stay until you make a new edit.</p>}
+      <button
+        className="textbtn hist-versions"
+        onClick={() => {
+          setOpen(false);
+          openSmart("versions");
+        }}
+      >
+        Saved versions…
+      </button>
     </div>
   );
 }

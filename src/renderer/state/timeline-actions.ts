@@ -53,6 +53,8 @@ export function hasClip(): boolean {
   return !!clip;
 }
 
+export const LOCKED = "That track is locked. Unlock it to make changes";
+
 export function hasStyle(): boolean {
   return !!styleSource;
 }
@@ -69,8 +71,8 @@ export function copySelection(editor: Editor): boolean {
 export function cutSelection(editor: Editor): void {
   if (!copySelection(editor)) return;
   const ids = editor.selection;
-  editor.apply("Cut", p => deleteItems(p, ids));
-  editor.select([]);
+  if (editor.apply("Cut", p => deleteItems(p, ids))) editor.select([]);
+  else editor.toast(LOCKED);
 }
 
 export function pasteAtPlayhead(editor: Editor, trackId?: string, at?: Micros): void {
@@ -117,7 +119,7 @@ export function rippleDeleteSelection(editor: Editor): void {
   if (editor.apply(ids.length === 1 ? "Ripple delete" : "Ripple delete clips", p => rippleDeleteItems(p, ids))) {
     editor.select([]);
     editor.toast(ids.length === 1 ? "Clip deleted, gap closed" : `${ids.length} clips deleted, gaps closed`, { undo: true });
-  }
+  } else editor.toast(LOCKED);
 }
 
 export function splitAll(editor: Editor): void {
@@ -168,7 +170,9 @@ export function freezeAtPlayhead(editor: Editor, id?: string): void {
 }
 
 export function reverseSelection(editor: Editor, ids = editor.selection): void {
-  if (!editor.apply("Reverse", p => reverseItems(p, ids))) editor.toast("Reverse works on video and audio clips");
+  if (editor.apply("Reverse", p => reverseItems(p, ids))) return;
+  const locked = ids.some(id => findItem(editor.project, id)?.track.locked);
+  editor.toast(locked ? LOCKED : "Reverse works on video and audio clips");
 }
 
 export function setSpeedFor(editor: Editor, speed: number, ids = editor.selection): void {

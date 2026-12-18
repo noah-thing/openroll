@@ -116,6 +116,9 @@ async function info(path: string): Promise<FileInfo | null> {
 }
 
 function createWindow(): void {
+  // On a Mac the app outlives its window, and a new one starts with nothing to flush.
+  dirty = false;
+  quitting = false;
   win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -180,6 +183,20 @@ function finishClose(): void {
   if (quitRequested) app.quit();
 }
 let closeAfterFlush = false;
+
+async function confirmUnsaved(): Promise<boolean> {
+  if (!win) return true;
+  const { response } = await dialog.showMessageBox(win, {
+    type: "warning",
+    message: "Your latest changes are not saved",
+    detail: "OpenRoll could not write the project file. Keep it open, check that the disk is connected and has space, then close it again.",
+    buttons: ["Keep open", "Close without saving"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  return response === 1;
+}
 
 // A crash loop must not become a reload loop.
 const crashTimes: number[] = [];
@@ -469,8 +486,11 @@ function registerIpc(): void {
 
   ipcMain.handle("settings:get", () => getSettings());
   ipcMain.handle("settings:set", async (_e, patch: unknown) => {
+    const before = getSettings();
     const next = await updateSettings(patch);
     win?.webContents.send("settings:changed", next);
+    if (before.aiControl && !next.aiControl) control.disconnectAll();
+    if (before.news !== next.news) news.toggled();
     return next;
   });
   ipcMain.handle("settings:pick-projects-dir", async () => {
@@ -552,6 +572,14 @@ function registerIpc(): void {
     win?.setDocumentEdited(dirty);
     if (!dirty && closeAfterFlush) finishClose();
   });
+  ipcMain.on("window:save-failed", async () => {
+    if (!closeAfterFlush) return;
+    clearTimeout(flushTimer);
+    closeAfterFlush = false;
+    if (await confirmUnsaved()) finishClose();
+    else quitRequested = false;
+  });
+  ipcMain.handle("window:confirm-unsaved", () => confirmUnsaved());
   ipcMain.on("window:close-now", () => {
     quitting = true;
     win?.close();
@@ -723,11 +751,12 @@ app.on("before-quit", () => {
 });
 
 app.on("will-quit", () => {
+  if (!secondLaunch) {
+    void control.stop();
+    session.end();
+    updater.applyOnQuit();
+  }
   writers.discardAll();
-  if (secondLaunch) return;
-  void control.stop();
-  session.end();
-  updater.applyOnQuit();
 });
 
 app.on("window-all-closed", () => {

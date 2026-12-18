@@ -58,6 +58,7 @@ const PATHS = {
   history: '<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.7"/><path d="M4 4v4.7h4.7M12 8v4.3l3 1.7"/>',
   version: '<path d="M7 3.5h10a1 1 0 0 1 1 1V20.5l-6-3.6-6 3.6V4.5a1 1 0 0 1 1-1z"/>',
   shapes: '<rect x="3.5" y="10.5" width="9" height="9" rx="1.5"/><circle cx="15.5" cy="8.5" r="5"/>',
+  gear: '<path d="M10.2 5.5 10.5 3h3l.3 2.5 1.5.7 2-1.6 2.1 2.1-1.6 2 .7 1.5 2.5.3v3l-2.5.3-.7 1.5 1.6 2-2.1 2.1-2-1.6-1.5.7-.3 2.5h-3l-.3-2.5-1.5-.7-2 1.6-2.1-2.1 1.6-2-.7-1.5L3 13.5v-3l2.5-.3.7-1.5-1.6-2 2.1-2.1 2 1.6z"/><circle cx="12" cy="12" r="2.7"/>',
   command: '<path d="M9 9h6v6H9z"/><path d="M9 9V6.5A2.5 2.5 0 1 0 6.5 9zM15 9V6.5A2.5 2.5 0 1 1 17.5 9zM9 15v2.5A2.5 2.5 0 1 1 6.5 15zM15 15v2.5a2.5 2.5 0 1 0 2.5-2.5z"/>',
   layout: '<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M3.5 12h17"/>',
   templates: '<rect x="3.5" y="3.5" width="8" height="10" rx="1.5"/><rect x="14" y="3.5" width="6.5" height="6" rx="1.5"/><rect x="3.5" y="16" width="8" height="4.5" rx="1.5"/><rect x="14" y="12" width="6.5" height="8.5" rx="1.5"/>',

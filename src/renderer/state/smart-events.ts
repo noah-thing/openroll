@@ -9,6 +9,15 @@ export function openSmart(which: SmartPanel): void {
   smartEvents.dispatchEvent(new Event(which));
 }
 
+export type AppDialog = "settings" | "report" | "about";
+
+/** Dialogs that work on every screen, with or without a project open. */
+export const dialogEvents = new EventTarget();
+
+export function openDialog(which: AppDialog): void {
+  dialogEvents.dispatchEvent(new CustomEvent<AppDialog>("open", { detail: which }));
+}
+
 /** Asks the library to show a rail tab, e.g. from the command bar. */
 export const railEvents = new EventTarget();
 

@@ -51,6 +51,7 @@
 .histdot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); }
 .histlist .now .histdot { background: var(--accent); box-shadow: 0 0 0 3px rgba(75, 139, 245, 0.28); }
 .histlist .later .histdot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-4); }
+.hist-versions { margin: 0 6px 8px; align-self: flex-start; }
 .histnote { margin: 0; padding: 8px 14px 12px; color: var(--ink-3); font-size: 11.5px; border-top: 1px solid var(--line-soft); }
 @keyframes hist-in { from { opacity: 0; transform: translateY(-8px) scale(0.96); } }
 

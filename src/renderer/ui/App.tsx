@@ -30,6 +30,7 @@ export function App() {
   const close = useCallback(async () => {
     if (!editor) return;
     await editor.save();
+    if (editor.saveState === "error" && !(await window.openroll.confirmUnsaved())) return;
     await editor.saveThumb(true);
     editor.dispose();
     setEditor(null);

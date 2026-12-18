@@ -245,6 +245,10 @@ export interface OpenRollApi {
   onMenu(handler: (command: string) => void): () => void;
   setTitle(title: string): void;
   setDirty(dirty: boolean): void;
+  /** Answers "flush-and-close" when the project could not be written. */
+  saveFailed(): void;
+  /** Asks before closing a project whose last changes are not on disk. True means close anyway. */
+  confirmUnsaved(): Promise<boolean>;
   /** Present only when the app runs under the QA harness. */
   qa?: { allow(paths: string[]): Promise<FileInfo[]> };
 }

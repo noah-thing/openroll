@@ -12,7 +12,7 @@ import { shortTime } from "../lib/format";
 import { COMMANDS, type Hooks } from "./commands";
 import type { Editor } from "./editor";
 import { chooseApp, toggleGuide } from "./guides";
-import { showRail } from "./smart-events";
+import { openDialog, showRail } from "./smart-events";
 import { addShape, addTextPreset, addTransition, generateCaptions, removeSilences, setLayout } from "./smart-actions";
 import { closeAllGapsOn, detachAudio, setSpeedCurveFor, setSpeedFor } from "./timeline-actions";
 import { TEXT_PRESETS } from "../ui/panels/text-presets";
@@ -91,6 +91,11 @@ export function buildActions(editor: Editor): Action[] {
   }
 
   const act = (id: string, label: string, group: string, run: Action["run"], extra: Partial<Action> = {}) => out.push({ id, label, group, run, ...extra });
+
+  act("settings", "Settings", "App", () => openDialog("settings"), { keys: ["mod+,"], keywords: "preferences options mcp ai tools proxies cache folder" });
+  act("check-updates", "Check for updates", "App", () => void window.openroll.updates.check(), { keywords: "version new upgrade" });
+  act("report", "Report a problem", "App", () => openDialog("report"), { keywords: "bug help issue feedback" });
+  act("about", "About OpenRoll", "App", () => openDialog("about"), { keywords: "version licence" });
 
   act("add-text", "Add text", "Add", e => addTextPreset(e, "plain"), { keywords: "title caption words type" });
   for (const p of TEXT_PRESETS) if (p.id !== "plain") act(`add-text-${p.id}`, `Add text, ${p.name.toLowerCase()}`, "Add", e => addTextPreset(e, p.id), { keywords: "title" });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createProject, findItem, mainTrack, type MediaRef, type Project, type MediaItem } from "../../src/core/project";
-import { addMedia, deleteItems, insertItems, mediaItem, moveItem, rippleDeleteRange, setSpeed, split, trim, duplicateItems, setTransition } from "../../src/core/edit";
+import { addMedia, deleteItems, insertItems, mediaItem, moveItem, removeMedia, rippleDeleteRange, setSpeed, split, trim, duplicateItems, setTransition } from "../../src/core/edit";
 
 const S = 1_000_000;
 
@@ -176,5 +176,23 @@ describe("range and transitions", () => {
     const { p, ids } = withClips(3, 2);
     const next = duplicateItems(p, [ids[0]]);
     expect(starts(next)).toEqual([[0, 3], [3, 3], [6, 2]]);
+  });
+});
+
+describe("locked tracks", () => {
+  const locked = (p: Project): Project => ({ ...p, tracks: p.tracks.map(t => (t.main ? { ...t, locked: true } : t)) });
+
+  it("report no change when every clip to delete is locked", () => {
+    const { p, ids } = withClips(2, 3);
+    const l = locked(p);
+    expect(deleteItems(l, [ids[0]])).toBe(l);
+  });
+
+  it("lose the clips of a file that leaves the project", () => {
+    const { p, ids } = withClips(2, 3);
+    const gone = (findItem(p, ids[0])!.item as MediaItem).mediaId;
+    const next = removeMedia(locked(p), gone);
+    expect(next.media[gone]).toBeUndefined();
+    expect(mainTrack(next).items.map(i => [i.id, i.start])).toEqual([[ids[1], 0]]);
   });
 });

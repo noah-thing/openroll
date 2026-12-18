@@ -173,6 +173,7 @@ function SpeedSection({ editor, item, media }: { editor: Editor; item: MediaItem
           step={0.01}
           reset={0}
           format={v => `${Math.round(2 ** v * 100) / 100}×`}
+          parse={Math.log2}
           onChange={v => setTo(Math.round(2 ** v * 100) / 100, `${item.id}:speed`)}
           onCommit={() => editor.endGroup()}
         />

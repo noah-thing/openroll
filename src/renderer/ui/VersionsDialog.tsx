@@ -44,6 +44,11 @@ function Dialog({ editor, onClose }: { editor: Editor; onClose(): void }) {
     refresh();
     input.current?.focus();
   }, [refresh]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   async function save() {
     setBusy(true);

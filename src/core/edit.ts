@@ -318,7 +318,7 @@ function splitKeyframes(left: Item, right: Item, cut: Micros): void {
 export function deleteItems(p: Project, ids: string[]): Project {
   const set = new Set(ids);
   let hit = false;
-  for (const t of p.tracks) if (t.items.some(i => set.has(i.id))) hit = true;
+  for (const t of p.tracks) if (!t.locked && t.items.some(i => set.has(i.id))) hit = true;
   if (!hit) return p;
   const next = draft(p);
   for (const t of next.tracks) {
@@ -551,9 +551,14 @@ export function setTrack(p: Project, trackId: string, patch: Partial<Pick<Track,
 
 export function removeMedia(p: Project, mediaId: string): Project {
   if (!p.media[mediaId]) return p;
-  const used = p.tracks.some(t => t.items.some(i => i.type === "media" && i.mediaId === mediaId));
-  let next = used ? deleteItems(p, p.tracks.flatMap(t => t.items.filter(i => i.type === "media" && i.mediaId === mediaId).map(i => i.id))) : p;
-  next = next === p ? draft(p) : next;
+  const next = draft(p);
+  // Locked tracks too: a clip whose file has left the project has nothing to show.
+  for (const t of next.tracks) {
+    t.items = t.items.filter(i => i.type !== "media" || i.mediaId !== mediaId);
+    if (t.main) packMain(t);
+  }
+  dropEmptyTracks(next);
+  pruneTransitions(next);
   delete next.media[mediaId];
   return next;
 }

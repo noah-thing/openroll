@@ -13,8 +13,13 @@ export interface ShortcutHooks extends Hooks {
 
 function typing(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
-  return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  if (!el) return false;
+  if (el.tagName === "INPUT") return !/^(checkbox|radio|color|file)$/.test((el as HTMLInputElement).type);
+  return el.isContentEditable || /^(TEXTAREA|SELECT)$/.test(el.tagName);
 }
+
+/** Commands worth repeating while the key is held. Play would flicker, and duplicate would pile up clips. */
+const REPEATS = new Set(["frame-back", "frame-forward", "second-back", "second-forward", "prev-edit", "next-edit", "undo", "redo", "zoom-in", "zoom-out"]);
 
 /** Close the topmost dialog by pressing its own close button, so it runs its normal cleanup. */
 function closeDialog(): boolean {
@@ -38,8 +43,10 @@ export function useShortcuts(editor: Editor, hooks: ShortcutHooks): void {
 
     const run = (id: string): boolean => {
       if (id === "flush-and-close") {
-        // A failed save keeps the window dirty; the main process still gives up waiting after a moment.
-        void editor.save().then(() => editor.saveState === "saved" && window.openroll.setDirty(false));
+        void editor.save().then(() => {
+          if (editor.saveState === "saved") window.openroll.setDirty(false);
+          else if (editor.saveState === "error") window.openroll.saveFailed();
+        });
         return true;
       }
       const c = commandById(id);
@@ -61,6 +68,7 @@ export function useShortcuts(editor: Editor, hooks: ShortcutHooks): void {
       // Dialogs and menus own the keyboard while they are open.
       if (document.querySelector('[role="dialog"], [role="menu"]')) return;
       const hit = bindings.find(b => matches(b.parsed, e, mac));
+      if (hit && e.repeat && !REPEATS.has(hit.command.id)) return e.preventDefault();
       if (hit && run(hit.command.id)) {
         e.preventDefault();
         if (/^(copy|cut|paste)$/.test(hit.command.id)) keyHandledAt = performance.now();
@@ -82,7 +90,7 @@ export function useShortcuts(editor: Editor, hooks: ShortcutHooks): void {
     window.addEventListener("cut", onClipboard);
     window.addEventListener("paste", onClipboard);
     const offMenu = window.openroll.onMenu(cmd => {
-      if (cmd === "settings" || cmd === "report") return;
+      if (cmd === "settings" || cmd === "report" || cmd === "about") return;
       if (cmd === "new" || cmd === "open") {
         live().onHome();
         return;

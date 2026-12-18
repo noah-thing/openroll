@@ -110,7 +110,7 @@ export const COMMANDS: Command[] = [
   { id: "history", label: "Undo history", group: "Project", keys: [], run: () => openSmart("history") },
   { id: "save-version", label: "Save a version", group: "Project", keys: [], run: () => openSmart("save-version") },
   { id: "versions", label: "Open saved versions", group: "Project", keys: [], run: () => openSmart("versions") },
-  { id: "shortcuts", label: "Keyboard shortcuts", group: "Project", keys: ["mod+/"], run: () => shortcutEvents.dispatchEvent(new Event("open")) },
+  { id: "shortcuts", label: "Keyboard shortcuts", group: "Project", keys: ["mod+/", "mod+shift+/"], run: () => shortcutEvents.dispatchEvent(new Event("open")) },
 ];
 
 export const MARKER_CYCLE = ["amber", "red", "green", "teal", "blue", "violet"];
@@ -156,9 +156,19 @@ const CODE_KEYS: Record<string, string> = {
   NumpadSubtract: "-",
 };
 
-/** The key a stroke means. Letters follow the layout; punctuation and alt chords follow the physical key. */
+// Shifted symbols, named by the unshifted one the descriptors use.
+const UNSHIFTED: Record<string, string> = { "+": "=", "?": "/", _: "-", "{": "[", "}": "]" };
+
+/**
+ * The key a stroke means: what it types, where that is a Latin letter or a symbol. On a Swedish
+ * keyboard å sits where [ is on a US one, and must not act as it. Alt chords and other scripts
+ * follow the physical key.
+ */
 export function eventKey(e: KeyboardEvent): string {
-  if (!e.altKey && /^[a-z]$/i.test(e.key)) return e.key.toLowerCase();
+  if (!e.altKey) {
+    if (e.key === "Dead") return "dead";
+    if (/^[\p{Script=Latin}\p{P}\p{S}]$/u.test(e.key)) return UNSHIFTED[e.key] ?? e.key.toLowerCase();
+  }
   if (CODE_KEYS[e.code]) return CODE_KEYS[e.code];
   const m = /^Key([A-Z])$/.exec(e.code);
   if (m) return m[1].toLowerCase();
@@ -166,6 +176,8 @@ export function eventKey(e: KeyboardEvent): string {
 }
 
 export function matches(p: Parsed, e: KeyboardEvent, mac: boolean): boolean {
+  // Many layouts type brackets with AltGr or Option; the modifiers are then part of the character.
+  if (/^[[\]]$/.test(p.key) && e.key === p.key && e.altKey && (mac || e.getModifierState("AltGraph"))) return !p.mod && !e.metaKey;
   const mod = mac ? e.metaKey : e.ctrlKey;
   const stray = mac ? e.ctrlKey : e.metaKey;
   return !stray && mod === p.mod && e.shiftKey === p.shift && e.altKey === p.alt && eventKey(e) === p.key;
