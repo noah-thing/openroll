@@ -137,7 +137,9 @@ async function run(project: Project, urls: Record<string, string>, s: ExportSett
           resolve();
         });
         written = Math.max(written, chunk.position + chunk.data.byteLength);
-        post({ type: "write", req, position: chunk.position, data: chunk.data }, [chunk.data.buffer]);
+        // The WebM writer keeps using its buffer after this, so only a copy can be handed over.
+        const data = chunk.data.slice();
+        post({ type: "write", req, position: chunk.position, data }, [data.buffer]);
       }),
   });
 

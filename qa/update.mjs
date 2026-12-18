@@ -20,7 +20,7 @@ for (const d of [run, next]) {
   execFileSync("/usr/bin/ditto", [source, d]);
 }
 writeFileSync(join(next, "Contents", "UPDATED"), "yes");
-const zipName = `OpenRoll-0.1.1-mac-${process.arch}.zip`;
+const zipName = `OpenRoll-99.0.0-mac-${process.arch}.zip`;
 const zip = join(work, zipName);
 execFileSync("/usr/bin/ditto", ["-c", "-k", "--keepParent", next, zip]);
 const zipBytes = readFileSync(zip);
@@ -32,7 +32,7 @@ const server = createServer((req, res) => {
     const base = `http://127.0.0.1:${server.address().port}`;
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify({
-      tag_name: "v0.1.1", html_url: `${base}/release`, draft: false, prerelease: false,
+      tag_name: "v99.0.0", html_url: `${base}/release`, draft: false, prerelease: false,
       assets: [
         { name: zipName, size: zipBytes.length, browser_download_url: `${base}/${zipName}` },
         { name: "SHA256SUMS.txt", size: sums.length, browser_download_url: `${base}/SHA256SUMS.txt` },

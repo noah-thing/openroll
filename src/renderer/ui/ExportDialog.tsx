@@ -10,6 +10,7 @@ import { derived, useDerivedVersion } from "../state/derived-media";
 import type { Editor } from "../state/editor";
 import { aiFor } from "../state/ai";
 import { exportQueue, useExportJobs, type ExportJob } from "../state/export-queue";
+import { checkMissing } from "../state/relink";
 import { Segmented, Toggle } from "./kit/Field";
 import { Icon } from "./kit/Icon";
 
@@ -28,7 +29,7 @@ export function ExportDialog({ editor, onClose }: { editor: Editor; onClose(): v
   useDerivedVersion();
   const longSide = Math.max(p.settings.width, p.settings.height);
   const sizes = [720, 1080, 1440, 2160].filter(s => s <= Math.max(1080, longSide >= 3840 ? 2160 : longSide >= 2560 ? 1440 : 1080));
-  const [size, setSize] = useState(Math.min(1080, Math.min(p.settings.width, p.settings.height)) === 1080 ? 1080 : sizes.at(-1)!);
+  const [size, setSize] = useState(sizes.filter(s => s <= Math.min(1080, p.settings.width, p.settings.height)).at(-1) ?? sizes[0]);
   const [quality, setQuality] = useState<Quality>("balanced");
   const [kind, setKind] = useState<Kind>("video");
   const [videoFormat, setVideoFormat] = useState<ExportFormat>("mp4");
@@ -61,8 +62,9 @@ export function ExportDialog({ editor, onClose }: { editor: Editor; onClose(): v
   useEffect(() => {
     void canEncodeVideo("hevc", { width: 1920, height: 1080 }).then(setHevcOk).catch(() => setHevcOk(false));
     void window.openroll.convert.status().then(s => setFfmpeg(s.available));
+    void checkMissing(editor);
     exportQueue.markSeen();
-  }, []);
+  }, [editor]);
   useEffect(() => {
     if (jobs.some(j => !j.seen && (j.status === "done" || j.status === "error"))) exportQueue.markSeen();
   }, [jobs]);
@@ -74,6 +76,8 @@ export function ExportDialog({ editor, onClose }: { editor: Editor; onClose(): v
   async function start() {
     setBusy(true);
     setProblem(null);
+    // A file can go missing while the project is open. The warning above the button then says which way to go.
+    if ((await checkMissing(editor)).length) return setBusy(false);
     const ext = info.extension;
     const writer = await window.openroll.createWriter(`${p.name}.${ext}`, kind === "audio" ? "audio" : kind === "still" ? "image" : "video")
       .catch(err => {

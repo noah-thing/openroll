@@ -9,6 +9,7 @@ import logo from "../assets/logo.png?url";
 import { InboxButton } from "./Inbox";
 import { SettingsButton } from "./SettingsButton";
 import { useSettings } from "../state/settings";
+import { UNSUPPORTED } from "../state/importer";
 
 interface Props {
   onOpen(project: Project, path: string): void;
@@ -63,8 +64,10 @@ export function Home({ onOpen, onNew }: Props) {
   async function onDrop(e: React.DragEvent) {
     e.preventDefault();
     setDragging(false);
-    const files = await window.openroll.pathsForDropped([...e.dataTransfer.files]);
+    const dropped = [...e.dataTransfer.files];
+    const files = await window.openroll.pathsForDropped(dropped);
     if (files.length) onNew(files);
+    else if (dropped.length) setError(UNSUPPORTED);
   }
 
   return (

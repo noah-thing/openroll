@@ -73,7 +73,7 @@ export class Exporter {
         console.warn(`export with ${rung} failed`, err);
       }
     }
-    throw new Error(rungs.length > 1 ? `no encoder on this computer could finish it (${last?.message}).` : (last?.message ?? "unknown error"));
+    throw new Error(rungs.length > 1 ? `no encoder on this computer could finish it (${last?.message?.replace(/\.$/, "")})` : (last?.message ?? "unknown error"));
   }
 
   private attempt(s: ExportSettings, h: ExportHandlers): Promise<Result> {

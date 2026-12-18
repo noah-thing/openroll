@@ -6,7 +6,7 @@ import { BADGE_TEXT, derived, useDerivedVersion } from "../../state/derived-medi
 import { describe, relinkFromFile, relinkFromFolder, relinkNearby } from "../../state/relink";
 import { shortTime } from "../../lib/format";
 import type { Editor } from "../../state/editor";
-import { importFiles } from "../../state/importer";
+import { importFiles, UNSUPPORTED } from "../../state/importer";
 import { framePlace, type Filmstrip, type MediaCache } from "../../state/media-cache";
 import { Icon } from "../kit/Icon";
 import { MEDIA_DRAG_TYPE } from "../timeline/Timeline";
@@ -67,7 +67,9 @@ export function MediaPanel({ editor, cache }: { editor: Editor; cache: MediaCach
       onDrop={async e => {
         e.preventDefault();
         setOver(false);
-        const files = await window.openroll.pathsForDropped([...e.dataTransfer.files]);
+        const dropped = [...e.dataTransfer.files];
+        const files = await window.openroll.pathsForDropped(dropped);
+        if (dropped.length && !files.length) return editor.toast(UNSUPPORTED, { tone: "error" });
         setBusy(true);
         await importFiles(editor, files);
         setBusy(false);

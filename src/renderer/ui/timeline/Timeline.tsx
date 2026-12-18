@@ -4,7 +4,7 @@ import { moveGroup, moveTrack, rippleTrim, rollTrim, setTrackHeight, slip, updat
 import { findItem, itemEnd, projectDuration, type Item, type Marker, type Micros, type Project, type Track } from "../../../core/project";
 import { useEditor, useFrame } from "../../lib/hooks";
 import type { Editor } from "../../state/editor";
-import { importFiles } from "../../state/importer";
+import { importFiles, UNSUPPORTED } from "../../state/importer";
 import type { MediaCache } from "../../state/media-cache";
 import { titled } from "../../state/commands";
 import { zoomEvents } from "../../state/events";
@@ -630,7 +630,9 @@ export function Timeline({ editor, cache }: { editor: Editor; cache: MediaCache 
       editor.select([item.id]);
       return;
     }
-    const files = await window.openroll.pathsForDropped([...e.dataTransfer.files]);
+    const dropped = [...e.dataTransfer.files];
+    const files = await window.openroll.pathsForDropped(dropped);
+    if (dropped.length && !files.length) return editor.toast(UNSUPPORTED, { tone: "error" });
     void importFiles(editor, files, { at: hint?.t ?? t, trackId: lane?.track.main ? undefined : lane?.track.id });
   }
 

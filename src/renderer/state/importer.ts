@@ -7,6 +7,8 @@ import { derived } from "./derived-media";
 import type { Editor } from "./editor";
 import { importViaConverter } from "./prepare-import";
 
+export const UNSUPPORTED = "OpenRoll can't import that kind of file";
+
 export interface ImportOptions {
   /** Override the default of placing clips when the timeline is empty. */
   place?: boolean;
