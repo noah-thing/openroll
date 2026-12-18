@@ -51,6 +51,7 @@ jobs:
             echo "::endgroup::"
           }
           run smoke
+          run settings
           run export
           run export-formats
           run mcp
