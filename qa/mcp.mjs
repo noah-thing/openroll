@@ -33,11 +33,14 @@ export default async function ({ page, userData, shot }) {
     return { value, content: r.content };
   };
 
+  check("a frame rate below zero is refused", /fps/.test((await call("new_project", { name: "Bad", fps: -5 })).error ?? ""));
   await call("new_project", { name: "MCP edit", ratio: "16:9" });
   await page.waitForSelector(".editor");
   const imported = (await call("import_media", { paths: [join(STILLS, "ferry.jpg"), join(STILLS, "forest.jpg"), join(MEDIA, "speech_video_en.mp4"), join(MEDIA, "tone_90s.mp3"), "/nope/missing.mp4"] })).value;
   check("import returns media ids and what was missing", imported.media?.length === 4 && imported.notFound?.length === 1, imported.media?.map(m => m.kind).join(","));
   const id = n => imported.media.find(m => m.name.startsWith(n)).id;
+
+  check("reframing something that is not a clip is an error", /video or image/.test((await call("make_vertical", { clip: "nope" })).error ?? ""));
 
   const catalog = (await call("catalog")).value;
   check("catalog explains choices", catalog.effects.every(e => e.use) && catalog.transitions.every(t => t.use) && !console.log("   undescribed:", catalog.effects.filter(e => !e.use).map(e => e.kind).join(" "), catalog.transitions.filter(t => !t.use).map(t => t.kind).join(" ")), `${catalog.effects.length} effects, ${catalog.filters.length} filters`);

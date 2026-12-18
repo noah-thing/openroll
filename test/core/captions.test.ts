@@ -4,6 +4,7 @@ import {
   captionsFromWords,
   chunkWords,
   cuesFromCaptions,
+  isSpread,
   parseSubtitles,
   placeCaptions,
   restyleCaptions,
@@ -263,5 +264,19 @@ describe("parseSubtitles limits", () => {
   it("skips cues whose hours field is absurd", () => {
     const text = "1\n00:00:01,000 --> 00:00:02,000\nhello\n\n2\n99999999999:00:00,000 --> 99999999999:00:05,000\nlate\n";
     expect(parseSubtitles(text).map(c => c.text)).toEqual(["hello"]);
+  });
+
+  it("takes a line of spaces or tabs as the gap between cues", () => {
+    const text = "1\n00:00:01,000 --> 00:00:02,000\nHi\n \n2\n00:00:03,000 --> 00:00:04,000\nYo\n\t\n\n3\n00:00:05,000 --> 00:00:06,000\nBye\n";
+    expect(parseSubtitles(text).map(c => c.text)).toEqual(["Hi", "Yo", "Bye"]);
+  });
+});
+
+describe("isSpread", () => {
+  it("tells captions read from a file from ones that were heard", () => {
+    const [read] = captionsFromCues([{ start: 0, end: 2 * S, text: "a line from a file" }], template);
+    expect(isSpread(read)).toBe(true);
+    const [heard] = captionsFromWords(speak("a line that was heard"), template);
+    expect(isSpread(heard)).toBe(false);
   });
 });

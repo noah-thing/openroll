@@ -125,6 +125,12 @@ export function spreadWords(tokens: string[], from: Micros, to: Micros): Caption
   return out;
 }
 
+/** True when a caption's words carry no timing of their own, as in one read from a subtitle file. */
+export function isSpread(c: CaptionItem): boolean {
+  const even = spreadWords(c.words.map(w => w.text), 0, c.duration);
+  return c.words.length > 1 && c.words.every((w, i) => w.start === even[i].start && w.end === even[i].end);
+}
+
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 export function captionText(item: CaptionItem): string {
@@ -268,7 +274,7 @@ const MAX_CUES = 50_000;
 export function parseSubtitles(source: string): Cue[] {
   const text = source.replace(/^﻿/, "").replace(/\r\n?/g, "\n");
   const cues: Cue[] = [];
-  for (const block of text.split(/\n{2,}/)) {
+  for (const block of text.split(/\n(?:[ \t]*\n)+/)) {
     const lines = block.split("\n");
     const at = lines.findIndex(l => l.includes("-->"));
     if (at < 0) continue;

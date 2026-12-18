@@ -11,6 +11,8 @@ import { TEXT_PRESETS, textFromPreset } from "../ui/panels/text-presets";
 import { captionService, listenTargets } from "./captions";
 import type { Editor } from "./editor";
 
+const LISTENING = "OpenRoll is already listening. Try again when it finishes.";
+
 export function addTextPreset(editor: Editor, presetId: string): void {
   const preset = TEXT_PRESETS.find(p => p.id === presetId) ?? TEXT_PRESETS[0];
   const item = textFromPreset(preset, editor.time, editor.project);
@@ -64,6 +66,7 @@ export function setLayout(editor: Editor, layout: Layout, label: string): void {
 /** Captions for the selection, or everything when nothing is selected, with the look last used in the Captions panel. */
 export async function generateCaptions(editor: Editor): Promise<void> {
   const r = recall();
+  if (captionService(editor).busy) return editor.toast(LISTENING);
   await captionService(editor).generate(editor.selection.length ? editor.selection : null, { language: r.language === "auto" ? null : r.language, model: r.model }, r.choice);
 }
 
@@ -85,6 +88,7 @@ export async function removeSilences(editor: Editor, options: Partial<CutOptions
   const settings = { language: r.language === "auto" ? null : r.language, model: r.model };
   let words = service.heard(item, settings) ?? service.fromCaptions(item);
   if (!words) {
+    if (service.busy) return editor.toast(LISTENING);
     const heard = await service.listen([{ item, media }], settings);
     words = heard?.get(item.id) ?? null;
   }

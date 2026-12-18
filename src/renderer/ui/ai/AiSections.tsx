@@ -104,7 +104,7 @@ function ReframeSection({ editor, item, project }: { editor: Editor; item: Media
         });
       }
       const r = await ai.reframe(item.id);
-      editor.toast(r.found ? "Reframed to follow the person" : "No one found to follow, the clip is centred");
+      if (!r.problem) editor.toast(r.found ? "Reframed to follow the person" : "No one found to follow, the clip is centred");
     } finally {
       setBusy(false);
     }

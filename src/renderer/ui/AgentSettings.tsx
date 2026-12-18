@@ -7,7 +7,7 @@ interface Tool {
 }
 
 function quote(s: string): string {
-  return /[\s"]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s;
+  return /[\s"'`&();,{}$|<>]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s;
 }
 
 /** Copyable setup for the common AI tools, built from where this copy of OpenRoll lives. */

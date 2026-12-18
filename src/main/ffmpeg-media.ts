@@ -30,6 +30,7 @@ export class MediaService {
   private states = new Map<string, DerivedState>();
   private infos = new Map<string, Promise<StreamSummary | null>>();
   private gops = new Map<string, Promise<number | null>>();
+  private stamps = new Map<string, string>();
   private encoderSet: Promise<Encoders> | null = null;
 
   constructor(private deps: MediaServiceDeps) {}
@@ -47,6 +48,22 @@ export class MediaService {
     if (!bins) return Promise.resolve(new Set());
     this.encoderSet ??= capture(bins.ffmpeg, ["-hide_banner", "-encoders"]).then(r => parseEncoders(r.stdout));
     return this.encoderSet;
+  }
+
+  /** A file saved again under the same name is a new file, so what is known about the old one goes. */
+  private async refresh(path: string): Promise<void> {
+    const s = await stat(path).catch(() => null);
+    if (!s) return;
+    const stamp = `${s.size}:${s.mtimeMs}`;
+    const before = this.stamps.get(path);
+    this.stamps.set(path, stamp);
+    if (before === undefined || before === stamp) return;
+    this.infos.delete(path);
+    this.gops.delete(path);
+    for (const kind of ["prepare", "proxy"] as const) {
+      const { status } = this.state(path, kind) ?? {};
+      if (status === "ready" || status === "failed") this.states.delete(this.slot(path, kind));
+    }
   }
 
   inspect(path: string): Promise<StreamSummary | null> {
@@ -90,6 +107,7 @@ export class MediaService {
   }
 
   async describe(path: string): Promise<InspectResult | null> {
+    await this.refresh(path);
     const info = await this.inspect(path);
     if (!info) return null;
     return { duration: info.duration, video: info.video, audio: info.audio };
@@ -146,6 +164,7 @@ export class MediaService {
 
   /** Converts an unreadable file into an edit friendly MP4 or M4A. Calling again for the same file is harmless. */
   async prepare(path: string, hints: { videoDecodable?: boolean } = {}): Promise<DerivedState> {
+    await this.refresh(path);
     const live = this.state(path, "prepare");
     if (live && live.status !== "failed") return live;
     const bins = findBinaries();
@@ -166,6 +185,7 @@ export class MediaService {
 
   /** Makes a proxy when the policy says so. Returns null when no proxy is wanted. */
   async proxy(path: string, req: ProxyRequest): Promise<DerivedState | null> {
+    await this.refresh(path);
     const live = this.state(path, "proxy");
     if (live && live.status !== "failed") return live;
     if (!findBinaries()) return null;

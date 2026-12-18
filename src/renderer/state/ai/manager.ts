@@ -385,25 +385,27 @@ export class AiManager {
 
 
   /** Find the main person in a clip and key its position and scale to fill the frame. */
-  async reframe(itemId: string): Promise<{ found: boolean }> {
+  async reframe(itemId: string): Promise<{ found: boolean; problem?: string }> {
     const p = this.editor.project;
     const hit = findItem(p, itemId);
-    if (!hit || hit.item.type !== "media") return { found: false };
+    if (!hit || hit.item.type !== "media") return { found: false, problem: "Reframing needs a video or image clip." };
     const item = hit.item;
     const media = p.media[item.mediaId];
-    if (!media || media.kind === "audio") return { found: false };
+    if (!media || media.kind === "audio") return { found: false, problem: "Reframing needs a video or image clip." };
     const [from, to] = media.kind === "image" ? [0, 0.04] : sourceWindow(item, media);
     this.setStatus("reframe", media.id, { state: "queued", progress: 0, label: "Waiting" });
     let subject: { samples: SubjectSample[]; found: number } | undefined;
     try {
       subject = (await this.runJob("reframe", media, from, to, "fast", itemId)).subject;
     } catch (err) {
-      if ((err as Error).message !== "cancelled") this.editor.toast((err as Error).message, { tone: "error" });
-      return { found: false };
+      const { message } = err as Error;
+      if (message === "cancelled") return { found: false, problem: "Reframing was stopped before it finished." };
+      this.editor.toast(message, { tone: "error" });
+      return { found: false, problem: message };
     }
     const samples = subject?.samples ?? [];
     const now = findItem(this.editor.project, itemId);
-    if (!now || now.item.type !== "media") return { found: false };
+    if (!now || now.item.type !== "media") return { found: false, problem: "The clip was removed before reframing finished." };
     const fit = fitSize(this.editor.project, media);
     const plan = planReframe({ samples: media.kind === "image" ? samples.slice(0, 1) : samples, frameWidth: this.editor.project.settings.width, frameHeight: this.editor.project.settings.height, fitWidth: fit.width, fitHeight: fit.height }, s => localTime(now.item as MediaItem, s));
     const still = media.kind === "image" || plan.x.length < 2;
@@ -450,7 +452,13 @@ export class AiManager {
 
   async reframeAll(ids: string[]): Promise<void> {
     let found = 0;
-    for (const id of ids) if ((await this.reframe(id)).found) found++;
+    let done = 0;
+    for (const id of ids) {
+      const r = await this.reframe(id);
+      if (r.found) found++;
+      if (!r.problem) done++;
+    }
+    if (!done) return;
     this.editor.toast(found ? `Reframed ${ids.length} ${ids.length === 1 ? "clip" : "clips"}` : "No one found to follow, the clips are centred");
   }
 

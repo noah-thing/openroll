@@ -1,0 +1,65 @@
+# Manual only: installs the last published version on Windows and Linux and lets it update itself to a
+# draft release. Run it before publishing, since a broken update reaches everyone.
+name: upgrade
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: Published version to start from, such as 0.2.1
+        required: true
+      to:
+        description: Version of the draft release, such as 0.2.2
+        required: true
+
+permissions:
+  contents: write # drafts are invisible to a read only token
+
+jobs:
+  upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FROM: ${{ inputs.from }}
+      TO: ${{ inputs.to }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Download both versions
+        run: |
+          mkdir -p new old qa/shots
+          if [ "$RUNNER_OS" = "Windows" ]; then mine='*Setup*win-x64.exe'; else mine='*.AppImage'; fi
+          gh release download "v$TO" -D new -p "$mine" -p SHA256SUMS.txt
+          gh release download "v$FROM" -D old -p "$mine"
+          ls -la new old
+      - if: runner.os == 'Windows'
+        name: Upgrade on Windows
+        run: |
+          powershell -NoProfile -Command "Start-Process -Wait -FilePath (Get-Item old/*.exe).FullName -ArgumentList '/S'"
+          node qa/update-release.mjs "$LOCALAPPDATA/Programs/OpenRoll/OpenRoll.exe" new "$TO"
+      - if: runner.os == 'Linux'
+        name: Upgrade on Linux
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb libfuse2t64 libgbm1 libasound2t64
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          chmod +x old/*.AppImage
+          xvfb-run -a node qa/update-release.mjs old/*.AppImage new "$TO"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-${{ matrix.os }}
+          path: qa/shots
+          if-no-files-found: ignore
+          retention-days: 7

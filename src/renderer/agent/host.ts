@@ -27,6 +27,8 @@ export const agentContext = {
 /** Projects whose frame the AI chose on purpose; importing must not reshape them. */
 const framed = new WeakSet<Editor>();
 
+const LISTENING = "OpenRoll is already listening to a clip. Try again when it finishes.";
+
 type Handler = (params: Record<string, unknown>, client: string) => Promise<unknown>;
 
 const sec = (us: number) => Math.round(us / 1000) / 1000;
@@ -85,6 +87,7 @@ const handlers: Record<string, Handler> = {
     const ratios: Record<string, [number, number]> = { "16:9": [1920, 1080], "9:16": [1080, 1920], "1:1": [1080, 1080], "4:5": [1080, 1350], "4:3": [1440, 1080], "21:9": [2560, 1080] };
     const [width, height] = ratios[String(params.ratio ?? "16:9")] ?? ratios["16:9"];
     const fps = typeof params.fps === "number" ? params.fps : 30;
+    if (!(fps >= 1 && fps <= 240)) throw new Error("fps is between 1 and 240");
     const p = createProject(String(params.name ?? "Untitled"), { width, height, fps: Number.isInteger(fps) ? { num: fps, den: 1 } : { num: Math.round(fps * 1001), den: 1001 } });
     const e = await openProject(p, null);
     if (params.ratio || params.fps) framed.add(e);
@@ -167,12 +170,15 @@ const handlers: Record<string, Handler> = {
     const before = allCaptions(e.project).length;
     const style = CAPTION_PRESETS.find(c => c.id === params.style)?.id ?? "outline";
     if (params.font !== undefined && !isKnownFont(params.font)) throw new Error(`unknown font ${JSON.stringify(params.font)}. Available: ${FONTS.map(f => f.family).join(", ")}`);
-    await captionService(e).generate(null, { language: typeof params.language === "string" ? params.language : null, model: "base" }, {
+    const service = captionService(e);
+    if (service.busy) throw new Error(LISTENING);
+    const heard = await service.generate(null, { language: typeof params.language === "string" ? params.language : null, model: "base" }, {
       preset: style,
       highlight: params.highlight === false ? null : (CAPTION_PRESETS.find(c => c.id === style)?.highlight ?? "#f2c23a"),
       position: (["top", "middle", "lower"].includes(String(params.position)) ? params.position : "lower") as "top" | "middle" | "lower",
       font: params.font as string | undefined,
     });
+    if (!heard) throw new Error(service.failure);
     const after = allCaptions(e.project);
     if (after.length === before) return { captions: after.length, added: 0, note: "No speech was found on the timeline, so nothing was added. Check that a clip with talking is on it." };
     return { captions: after.length, added: after.length - before, first: after.slice(0, 3).map(c => ({ id: c.id, at: sec(c.start), text: c.words.map(w => w.text).join(" ") })) };
@@ -188,9 +194,10 @@ const handlers: Record<string, Handler> = {
     if (!words) {
       const target = listenTargets(e.project, [item.id])[0];
       if (!target) throw new Error("That clip has no sound to listen to.");
+      if (service.busy) throw new Error(LISTENING);
       words = (await service.listen([target], { language: null, model: "base" }))?.get(item.id) ?? null;
     }
-    if (!words) throw new Error("Could not hear the clip.");
+    if (!words) throw new Error(service.failure);
     const remove = Array.isArray(params.remove) ? params.remove.map(String) : ["silences", "fillers"];
     const plan = planCuts(words, { from: item.start, to: itemEnd(item) }, {
       pauses: remove.includes("silences"),
@@ -206,6 +213,7 @@ const handlers: Record<string, Handler> = {
   async "ai.reframe"(params) {
     const e = editor();
     const r = await aiFor(e).reframe(String(params.clip));
+    if (r.problem) throw new Error(r.problem);
     return { followedSubject: r.found, note: r.found ? "Reframed on the subject with keyframes." : "No person found; the clip is centred." };
   },
 

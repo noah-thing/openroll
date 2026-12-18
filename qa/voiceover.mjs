@@ -3,6 +3,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { check } from "./lib.mjs";
 
 export default async function ({ page, shot }) {
   await page.waitForSelector(".home");
@@ -30,6 +31,24 @@ export default async function ({ page, shot }) {
     return { path: m.path, duration: m.duration / 1e6, start: item.start / 1e6 };
   });
   console.log("recording:", JSON.stringify(rec), "file exists:", existsSync(rec.path));
+
+  // Another tab mid take keeps the recording, and during the count in it starts nothing.
+  const takes = () => page.evaluate(() => Object.values(window.__or.editor.project.media).filter(m => m.origin === "recording").length);
+  const playing = () => page.evaluate(() => window.__or.editor.player.playing);
+  await page.evaluate(() => window.__or.editor.seek(20_000_000));
+  await page.click(".aud-rec");
+  await page.waitForSelector(".aud-count");
+  await page.click('.rail button:has-text("Text")');
+  await page.waitForTimeout(3600);
+  check("leaving during the count in starts nothing", !(await playing()) && (await takes()) === 1);
+  await page.click('.rail button:has-text("Audio")');
+  await page.click(".aud-rec");
+  await page.waitForSelector(".aud-count");
+  await page.waitForFunction(() => !document.querySelector(".aud-count"), null, { timeout: 6000 });
+  await page.waitForTimeout(1500);
+  await page.click('.rail button:has-text("Text")');
+  await page.waitForFunction(() => Object.values(window.__or.editor.project.media).filter(m => m.origin === "recording").length === 2, null, { timeout: 15000 }).catch(() => {});
+  check("leaving mid take keeps it and stops playback", (await takes()) === 2 && !(await playing()));
 
   // detach audio from the video clip
   await page.evaluate(() => {

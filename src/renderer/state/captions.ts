@@ -1,4 +1,4 @@
-import { allCaptions, captionsFromWords, placeCaptions, type TimedWord } from "../../core/captions";
+import { allCaptions, captionsFromWords, isSpread, placeCaptions, type TimedWord } from "../../core/captions";
 import { localAtPlayed } from "../../core/speed";
 import { templateFor, type CaptionChoice } from "../../core/caption-styles";
 import { itemEnd, sourceSpan, SECOND, type MediaItem, type MediaRef, type Micros, type Project } from "../../core/project";
@@ -161,22 +161,29 @@ export class CaptionService {
     }
   }
 
-  async generate(scope: string[] | null, settings: ListenSettings, choice: CaptionChoice): Promise<void> {
+  /** False when the clips were not heard to the end: busy, stopped, or the model could not be fetched. */
+  async generate(scope: string[] | null, settings: ListenSettings, choice: CaptionChoice): Promise<boolean> {
     const targets = listenTargets(this.editor.project, scope);
     if (!targets.length) {
       this.editor.toast(scope ? "Select a clip with sound, or clear the selection to caption everything" : "Nothing on the timeline has sound to caption");
-      return;
+      return true;
     }
     const heard = await this.listen(targets, settings);
-    if (!heard) return;
+    if (!heard) return false;
     const items = targets.flatMap(({ item }) => captionsFromWords(heard.get(item.id) ?? [], templateFor(choice, this.editor.project)));
     if (!items.length) {
       this.editor.toast("No speech found");
-      return;
+      return true;
     }
     const spans = targets.map(({ item }) => ({ from: item.start, to: itemEnd(item) }));
     this.editor.apply("Generate captions", p => placeCaptions(p, items, spans));
     this.editor.toast(`Added ${items.length} captions`, { undo: true });
+    return true;
+  }
+
+  /** Why the last listen gave nothing, for whoever asked. */
+  get failure(): string {
+    return this.state.phase === "error" ? this.state.message : "Listening was stopped before it finished.";
   }
 
   /** Language found when a clip was heard, if it was. */
@@ -190,6 +197,8 @@ export class CaptionService {
     const words: TimedWord[] = [];
     for (const c of allCaptions(project)) {
       if (c.start >= itemEnd(item) || itemEnd(c) <= item.start) continue;
+      // Captions from a subtitle file only know their line, and cutting by guessed words takes out speech.
+      if (isSpread(c)) return null;
       for (const w of c.words) words.push({ text: w.text, start: c.start + w.start, end: c.start + w.end });
     }
     return words.length ? words.sort((a, b) => a.start - b.start) : null;

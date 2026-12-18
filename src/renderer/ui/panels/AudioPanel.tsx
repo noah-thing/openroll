@@ -26,7 +26,16 @@ export function AudioPanel({ editor }: { editor: Editor }) {
   const opening = useRef(false);
   const sounds = Object.values(media).filter(m => m.kind === "audio");
 
-  useEffect(() => () => recorder.current?.close(), []);
+  // Opening another tab ends the take like the button does, so what was said is kept.
+  const leave = useRef(stop);
+  leave.current = stop;
+  useEffect(
+    () => () => {
+      cancelled.current.value = true;
+      void leave.current(true);
+    },
+    [],
+  );
 
   // Level meter, driven outside React so it does not re-render the panel 60 times a second.
   useEffect(() => {
@@ -43,6 +52,8 @@ export function AudioPanel({ editor }: { editor: Editor }) {
   async function record() {
     if (opening.current) return;
     opening.current = true;
+    const flag = { value: false };
+    cancelled.current = flag;
     const rec = new VoiceRecorder();
     try {
       await rec.open();
@@ -53,9 +64,8 @@ export function AudioPanel({ editor }: { editor: Editor }) {
       return;
     }
     opening.current = false;
+    if (flag.value) return rec.close();
     recorder.current = rec;
-    const flag = { value: false };
-    cancelled.current = flag;
     const at = editor.time;
     for (const n of [3, 2, 1]) {
       setPhase({ name: "count", n });
@@ -68,7 +78,7 @@ export function AudioPanel({ editor }: { editor: Editor }) {
     setPhase({ name: "recording", at });
   }
 
-  async function stop() {
+  async function stop(left = false) {
     if (phase.name === "count") {
       cancelled.current.value = true;
       recorder.current?.close();
@@ -82,6 +92,7 @@ export function AudioPanel({ editor }: { editor: Editor }) {
     const take = await recorder.current!.stop();
     recorder.current = null;
     await placeRecording(editor, take, at);
+    if (left) editor.toast("Recording stopped and added to the timeline");
   }
 
   function add(m: MediaRef) {
@@ -107,7 +118,7 @@ export function AudioPanel({ editor }: { editor: Editor }) {
       </div>
 
       <div className="aud-scroll">
-        <button className={"aud-rec" + (busy ? " live" : "")} onClick={busy ? stop : record} aria-label={busy ? "Stop recording" : "Record voiceover"}>
+        <button className={"aud-rec" + (busy ? " live" : "")} onClick={() => void (busy ? stop() : record())} aria-label={busy ? "Stop recording" : "Record voiceover"}>
           <span className="aud-rec-dot">{phase.name === "count" ? phase.n : <Icon name="mic" size={16} />}</span>
           <span className="aud-rec-text">
             <b>{phase.name === "idle" ? "Record voiceover" : phase.name === "count" ? "Get ready" : "Recording, click to stop"}</b>
