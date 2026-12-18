@@ -12,6 +12,8 @@ import { LATEST_RELEASE_API, releaseByTagApi } from "../shared/links";
 import { checksumsAsset, isNewer, packagingFor, parseChecksums, parseRelease, pickAsset, type Packaging, type Release, type ReleaseAsset } from "../shared/update-logic";
 
 const DAY = 24 * 60 * 60 * 1000;
+const ANSWER_WITHIN = 30_000;
+const STALLED_AFTER = 60_000;
 
 interface Staged {
   version: string;
@@ -32,6 +34,8 @@ export class Updater {
   private timer: NodeJS.Timeout | null = null;
   private relaunch = false;
   private offered: Release | null = null;
+  /** Someone is waiting for the answer of the check that is running. */
+  private asked = false;
 
   constructor(
     private send: (s: UpdateState) => void,
@@ -71,37 +75,52 @@ export class Updater {
 
   async check(asked: boolean): Promise<void> {
     if (this.busy || this.state.status === "ready") {
-      if (asked) this.set({ ...this.state, asked: true });
-      return;
+      if (!asked) return;
+      this.asked = true;
+      return this.set({ ...this.state, status: this.state.status === "idle" ? "checking" : this.state.status, asked });
     }
     this.busy = true;
+    this.asked = asked;
     if (asked) this.set({ status: "checking", asked });
     try {
-      await writeFile(join(app.getPath("userData"), "update-state.json"), JSON.stringify({ lastCheck: Date.now() })).catch(() => {});
       const release = await this.latest();
-      if (release === "unreachable") return this.set({ status: asked ? "unreachable" : "idle", asked });
-      if (!release || !isNewer(release.version, app.getVersion())) return this.set({ status: asked ? "current" : "idle", asked });
-      if (!asked && !this.autoEnabled()) {
+      if (release === "unreachable") return this.failed();
+      if (!release || !isNewer(release.version, app.getVersion())) {
+        await this.noteChecked();
+        return this.set({ status: this.asked ? "current" : "idle", asked: this.asked });
+      }
+      if (!this.asked && !this.autoEnabled()) {
         this.offered = release;
+        await this.noteChecked();
         return this.set({ status: "available", version: release.version, notes: release.notes, pageUrl: release.pageUrl });
       }
-      await this.fetchAndStage(release, asked);
+      await this.fetchAndStage(release);
     } catch {
-      this.set({ status: asked ? "unreachable" : "idle", asked });
+      this.failed();
     } finally {
       this.busy = false;
     }
+  }
+
+  private failed(): void {
+    this.set({ status: this.asked ? "unreachable" : "idle", asked: this.asked });
+  }
+
+  /** Only a check that got its answer counts, so one made offline is tried again in a few hours and not the next day. */
+  private async noteChecked(): Promise<void> {
+    await writeFile(join(app.getPath("userData"), "update-state.json"), JSON.stringify({ lastCheck: Date.now() })).catch(() => {});
   }
 
   /** The newest release, null when there is none (404 while the repository is private), "unreachable" when offline. */
   private async latest(): Promise<Release | null | "unreachable"> {
     let res: Response;
     try {
-      res = await net.fetch(this.feed, { headers: { Accept: "application/vnd.github+json", "User-Agent": `OpenRoll/${app.getVersion()}` } });
+      res = await net.fetch(this.feed, { headers: { Accept: "application/vnd.github+json", "User-Agent": `OpenRoll/${app.getVersion()}` }, signal: AbortSignal.timeout(ANSWER_WITHIN) });
     } catch {
       return "unreachable";
     }
-    if (!res.ok) return res.status >= 500 ? "unreachable" : null;
+    // Anything else, such as the rate limit a shared office address runs into, says nothing about the version.
+    if (!res.ok) return res.status === 404 ? null : "unreachable";
     return parseRelease(await res.json().catch(() => null));
   }
 
@@ -109,10 +128,11 @@ export class Updater {
     const release = this.offered;
     if (!release || this.busy) return;
     this.busy = true;
+    this.asked = true;
     try {
-      await this.fetchAndStage(release, true);
+      await this.fetchAndStage(release);
     } catch {
-      this.set({ status: "unreachable", asked: true });
+      this.failed();
     } finally {
       this.busy = false;
     }
@@ -148,37 +168,40 @@ export class Updater {
     };
   }
 
-  private async fetchAndStage(release: Release, asked: boolean): Promise<void> {
+  private async fetchAndStage(release: Release): Promise<void> {
     const rt = this.runtime();
     const picked = pickAsset(release.assets, rt);
     const packaging = packagingFor(rt);
     // A deb or a read only install cannot replace itself; tell the person and point at the release.
     if (!picked || packaging === "deb" || !(await this.canReplaceSelf(packaging))) {
-      return this.set({ status: "manual", version: release.version, pageUrl: release.pageUrl, asked });
+      await this.noteChecked();
+      return this.set({ status: "manual", version: release.version, pageUrl: release.pageUrl, asked: this.asked });
     }
     const sums = checksumsAsset(release.assets);
-    if (!sums) return this.set({ status: asked ? "unreachable" : "idle", asked });
+    if (!sums) return this.failed();
 
-    const sumsText = await net.fetch(sums.url).then(r => (r.ok ? r.text() : null));
+    const sumsText = await net.fetch(sums.url, { signal: AbortSignal.timeout(ANSWER_WITHIN) }).then(r => (r.ok ? r.text() : null));
     const expected = sumsText ? parseChecksums(sumsText).get(picked.asset.name) : undefined;
-    if (!expected) return this.set({ status: asked ? "unreachable" : "idle", asked });
+    if (!expected) return this.failed();
 
-    this.set({ status: "downloading", version: release.version, progress: 0, asked });
+    const progress = (p: number) => this.set({ status: "downloading", version: release.version, progress: p, asked: this.asked });
+    progress(0);
     const folder = join(this.dir, release.version);
     await rm(this.dir, { recursive: true, force: true }).catch(() => {});
     await mkdir(folder, { recursive: true });
     const file = join(folder, picked.asset.name);
-    await this.download(picked.asset, file, expected, p => this.set({ status: "downloading", version: release.version, progress: p, asked }));
+    await this.download(picked.asset, file, expected, progress);
 
     const staged = await this.stage(release.version, picked.packaging, file, folder);
     if (!staged) {
       await rm(this.dir, { recursive: true, force: true }).catch(() => {});
-      return this.set({ status: "idle" });
+      return this.failed();
     }
     this.staged = staged;
+    await this.noteChecked();
     const notes: WhatsNew = { version: release.version, notes: release.notes, pageUrl: release.pageUrl };
     await writeFile(join(app.getPath("userData"), "release-notes.json"), JSON.stringify(notes)).catch(() => {});
-    this.set({ status: "ready", version: release.version, notes: release.notes, asked });
+    this.set({ status: "ready", version: release.version, notes: release.notes, asked: this.asked });
   }
 
   private async canReplaceSelf(packaging: Packaging | null): Promise<boolean> {
@@ -200,18 +223,22 @@ export class Updater {
 
   /** Download to a part file, then check size and sha256 before it gets its real name. */
   private async download(asset: ReleaseAsset, file: string, sha256: string, onProgress: (p: number) => void): Promise<void> {
-    const res = await net.fetch(asset.url, { headers: { "User-Agent": `OpenRoll/${app.getVersion()}` } });
+    const stalled = new AbortController();
+    let watchdog = setTimeout(() => stalled.abort(), STALLED_AFTER);
+    const res = await net.fetch(asset.url, { headers: { "User-Agent": `OpenRoll/${app.getVersion()}` }, signal: stalled.signal });
     if (!res.ok || !res.body) throw new Error(`download failed: ${res.status}`);
     const part = file + ".part";
     const hash = createHash("sha256");
     let seen = 0;
     const body = Readable.fromWeb(res.body as never);
     body.on("data", (chunk: Buffer) => {
+      clearTimeout(watchdog);
+      watchdog = setTimeout(() => stalled.abort(), STALLED_AFTER);
       hash.update(chunk);
       seen += chunk.length;
       onProgress(Math.min(1, seen / (asset.size || seen || 1)));
     });
-    await pipeline(body, createWriteStream(part));
+    await pipeline(body, createWriteStream(part)).finally(() => clearTimeout(watchdog));
     const size = (await stat(part)).size;
     if (size !== asset.size || hash.digest("hex") !== sha256) {
       await rm(part, { force: true });
