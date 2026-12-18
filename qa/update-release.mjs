@@ -1,6 +1,7 @@
 // Takes an installed, published OpenRoll to a new build with its own updater, the way it happens for people:
 // find, download, verify, quit, replace, reopen. Run it on the draft before publishing.
-// usage: node qa/update-release.mjs <installed app> <folder with the new release's files> <new version>
+// usage: node qa/update-release.mjs <installed app> <folder with the new release's files> <new version> [--quit]
+// With --quit the window is closed and nothing should open again.
 import { chromium } from "playwright-core";
 import { execFileSync, spawn } from "node:child_process";
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -11,6 +12,7 @@ import { basename, join, resolve } from "node:path";
 import { check } from "./lib.mjs";
 
 const [target, folder, version] = [resolve(process.argv[2]), resolve(process.argv[3]), process.argv[4]];
+const quitOnly = process.argv.includes("--quit");
 const exe = target.endsWith(".app") ? join(target, "Contents/MacOS/OpenRoll") : target;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -53,7 +55,8 @@ async function start() {
 /** What is on disk now, without starting it. */
 function installed() {
   if (process.platform === "darwin") return execFileSync("/usr/bin/defaults", ["read", join(target, "Contents/Info.plist"), "CFBundleShortVersionString"], { encoding: "utf8" }).trim();
-  if (process.platform === "win32") return execFileSync("powershell", ["-NoProfile", "-Command", `(Get-Item '${target}').VersionInfo.ProductVersion`], { encoding: "utf8" }).trim().replace(/\.0$/, "");
+  // Between the old files going and the new ones landing there is nothing to read.
+  if (process.platform === "win32") return execFileSync("powershell", ["-NoProfile", "-Command", `if (Test-Path '${target}') { (Get-Item '${target}').VersionInfo.ProductVersion } else { 'missing' }`], { encoding: "utf8" }).trim().replace(/\.0$/, "");
   const fresh = readdirSync(folder).find(n => n.endsWith(".AppImage"));
   return readFileSync(target).equals(readFileSync(join(folder, fresh))) ? version : "old";
 }
@@ -91,14 +94,19 @@ try {
   check(`${from} downloads and verifies ${version}`, s.status === "ready" && s.version === version, JSON.stringify({ ...s, notes: undefined }));
   check("it asks to restart", (await old.page.locator(".update-notice").innerText()).includes("Update ready"));
   const ended = new Promise(r => old.child.once("exit", r));
-  await old.page.evaluate(() => void window.openroll.updates.installNow()).catch(() => {});
+  await old.page.evaluate(quit => (quit ? window.close() : void window.openroll.updates.installNow()), quitOnly).catch(() => {});
   await Promise.race([ended, sleep(20_000)]);
   for (let i = 0; i < 120 && installed() !== version; i++) await sleep(1000);
   check("the new version is installed", installed() === version, installed());
-  for (let i = 0; i < 60 && !running(); i++) await sleep(1000);
-  check("it opens again by itself", running());
-  await sleep(4000);
-  check("and stays open", running());
+  if (quitOnly) {
+    await sleep(8000);
+    check("it stays closed", !running());
+  } else {
+    for (let i = 0; i < 60 && !running(); i++) await sleep(1000);
+    check("it opens again by itself", running());
+    await sleep(4000);
+    check("and stays open", running());
+  }
   stop();
   await sleep(2000);
 

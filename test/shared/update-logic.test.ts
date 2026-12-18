@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { checksumsAsset, compareVersions, isNewer, parseChecksums, parseRelease, pickAsset, type ReleaseAsset } from "../../src/shared/update-logic";
 
@@ -8,9 +9,9 @@ const assets = [
   "OpenRoll-0.2.0-mac-arm64.zip",
   "OpenRoll-0.2.0-mac-x64.dmg",
   "OpenRoll-0.2.0-mac-x64.zip",
-  "OpenRoll-Setup-0.2.0-win-x64.exe",
-  "OpenRoll-Setup-0.2.0-win-arm64.exe",
-  "OpenRoll-0.2.0-win-x64-portable.exe",
+  "OpenRoll-0.2.0-win-x64-installer.exe",
+  "OpenRoll-0.2.0-win-arm64-installer.exe",
+  "OpenRoll-0.2.0-win-x64-no-install.exe",
   "OpenRoll-0.2.0-linux-x86_64.AppImage",
   "OpenRoll-0.2.0-linux-amd64.deb",
   "SHA256SUMS.txt",
@@ -56,9 +57,14 @@ describe("pickAsset", () => {
     expect(pick("darwin", "x64")).toBe("OpenRoll-0.2.0-mac-x64.zip");
   });
   it("separates the installer from the portable build on Windows", () => {
-    expect(pick("win32", "x64")).toBe("OpenRoll-Setup-0.2.0-win-x64.exe");
-    expect(pick("win32", "x64", { portable: true })).toBe("OpenRoll-0.2.0-win-x64-portable.exe");
-    expect(pick("win32", "arm64")).toBe("OpenRoll-Setup-0.2.0-win-arm64.exe");
+    expect(pick("win32", "x64")).toBe("OpenRoll-0.2.0-win-x64-installer.exe");
+    expect(pick("win32", "x64", { portable: true })).toBe("OpenRoll-0.2.0-win-x64-no-install.exe");
+    expect(pick("win32", "arm64")).toBe("OpenRoll-0.2.0-win-arm64-installer.exe");
+  });
+  it("keeps Windows file names away from versions whose updater cannot install them", () => {
+    const names = readFileSync("electron-builder.yml", "utf8").split("\n").filter(l => /^\s+artifactName:.*-(installer|no-install)\./.test(l));
+    expect(names).toHaveLength(2);
+    for (const n of names) expect(n).not.toMatch(/setup|portable/i);
   });
   it("knows x86_64 and amd64 are x64 on Linux", () => {
     expect(pick("linux", "x64", { appImage: true })).toBe("OpenRoll-0.2.0-linux-x86_64.AppImage");

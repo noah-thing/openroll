@@ -8,6 +8,10 @@ The app checks `releases/latest` on GitHub once a day.
 2. Build every platform (`npm run dist:*`, or the release workflow) and write `SHA256SUMS.txt` next to the files.
 3. Create a GitHub release tagged `vX.Y.Z`, attach every installer plus `SHA256SUMS.txt`, write the notes, publish it (not a draft, not a prerelease).
 
+Before publishing, run the `upgrade` workflow against the draft. It installs the last published version on Windows and Linux and lets it update itself.
+
+Keep "setup" and "portable" out of the Windows file names. Versions up to 0.2.1 cannot install an update on Windows, and they send people to the download page only when no file in the release has those words.
+
 With automatic updates on (the default) the new version downloads in the background, is checked against its sha256, and installs when the app quits. With them off, people get "OpenRoll X is available" with an Install button. The release notes are shown once as "What's new" on the first launch of the new version, and stay in the bell.
 
 Release notes support a small markdown subset: `## headings`, paragraphs, `- lists`, `**bold**` and `[links](https://…)`.

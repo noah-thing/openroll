@@ -24,7 +24,7 @@ try {
 		$chip = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 		$arch = if ($chip -eq 'ARM64') { 'arm64' } else { 'x64' }
 		$assets = @($release.assets)
-		$asset = $assets | Where-Object { $_.name -like "OpenRoll-Setup-*-win-$arch.exe" } | Select-Object -First 1
+		$asset = $assets | Where-Object { $_.name -like "OpenRoll-*-win-$arch-installer.exe" -or $_.name -like "OpenRoll-Setup-*-win-$arch.exe" } | Select-Object -First 1
 		# Releases from before the Arm build have only x64, which Windows on Arm runs through emulation
 		if (-not $asset -and $arch -eq 'arm64') { $asset = $assets | Where-Object { $_.name -like 'OpenRoll-Setup-*-win-x64.exe' } | Select-Object -First 1 }
 		$sums = @($release.assets) | Where-Object { $_.name -eq 'SHA256SUMS.txt' } | Select-Object -First 1

@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       from:
-        description: Published version to start from, such as 0.2.1
+        description: Published version to start from, 0.2.2 or later
         required: true
       to:
-        description: Version of the draft release, such as 0.2.2
+        description: Version of the draft release, such as 0.2.3
         required: true
 
 permissions:
@@ -40,7 +40,7 @@ jobs:
       - name: Download both versions
         run: |
           mkdir -p new old qa/shots
-          if [ "$RUNNER_OS" = "Windows" ]; then mine='*Setup*win-x64.exe'; else mine='*.AppImage'; fi
+          if [ "$RUNNER_OS" = "Windows" ]; then mine='*win-x64-installer.exe'; else mine='*.AppImage'; fi
           gh release download "v$TO" -D new -p "$mine" -p SHA256SUMS.txt
           gh release download "v$FROM" -D old -p "$mine"
           ls -la new old

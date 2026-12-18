@@ -108,8 +108,10 @@ export function pickAsset(assets: ReleaseAsset[], rt: Runtime): { asset: Release
     if (!hasArch(n, rt.arch)) return false;
     switch (packaging) {
       case "mac-zip": return n.endsWith(".zip") && /(mac|darwin|osx)/.test(n);
-      case "nsis": return n.endsWith(".exe") && n.includes("setup") && !n.includes("portable");
-      case "portable": return n.endsWith(".exe") && n.includes("portable");
+      // Up to 0.2.1 the updater could not install on Windows. Those versions look for "setup" and "portable", and
+      // offer the download page when a release has neither, so no Windows file may carry those words again.
+      case "nsis": return n.endsWith("-installer.exe");
+      case "portable": return n.endsWith("-no-install.exe");
       case "appimage": return n.endsWith(".appimage");
       case "deb": return n.endsWith(".deb");
     }

@@ -18,9 +18,9 @@ const NOTES = {
 const FILES = [
   { os: "mac", id: "mac-arm", label: "Apple silicon", kind: ".dmg", match: /mac-arm64\.dmg$/, mb: 142 },
   { os: "mac", id: "mac-x64", label: "Intel", kind: ".dmg", match: /mac-x64\.dmg$/, mb: 152 },
-  { os: "win", id: "win-setup", label: "Installer", kind: ".exe", match: /Setup-.*win-x64\.exe$/, mb: 169 },
-  { os: "win", id: "win-portable", label: "Portable", kind: ".exe", match: /win-x64-portable\.exe$/, mb: 150 },
-  { os: "win", id: "win-arm64", label: "Windows on Arm", kind: ".exe", match: /Setup-.*win-arm64\.exe$/, mb: 0, later: true },
+  { os: "win", id: "win-setup", label: "Installer", kind: ".exe", match: /(Setup-.*win-x64|win-x64-installer)\.exe$/, mb: 169 },
+  { os: "win", id: "win-portable", label: "Portable", kind: ".exe", match: /win-x64-(portable|no-install)\.exe$/, mb: 150 },
+  { os: "win", id: "win-arm64", label: "Windows on Arm", kind: ".exe", match: /(Setup-.*win-arm64|win-arm64-installer)\.exe$/, mb: 0, later: true },
   { os: "linux", id: "linux-deb", label: "Debian, Ubuntu", kind: ".deb", match: /\.deb$/, mb: 130 },
   { os: "linux", id: "linux-appimage", label: "Any distribution", kind: ".AppImage", match: /\.AppImage$/, mb: 129 },
 ];

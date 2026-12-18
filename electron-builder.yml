@@ -42,10 +42,11 @@ nsis:
   oneClick: true
   perMachine: false
   deleteAppDataOnUninstall: false
-  artifactName: ${productName}-Setup-${version}-${os}-${arch}.${ext}
+  # up to 0.2.1 the updater picks files with "setup" or "portable" in the name and then fails to install them
+  artifactName: ${productName}-${version}-${os}-${arch}-installer.${ext}
 portable:
   buildUniversalInstaller: false
-  artifactName: ${productName}-${version}-${os}-${arch}-portable.${ext}
+  artifactName: ${productName}-${version}-${os}-${arch}-no-install.${ext}
 
 linux:
   target:

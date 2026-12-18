@@ -274,13 +274,15 @@ export class Updater {
     if (!s) return;
     this.staged = null;
     if (!app.isPackaged && !process.env.OPENROLL_UPDATE_APPLY) return;
-    const script = this.scriptFor(s);
-    if (!script) return;
-    const child = spawn(script.command, script.args, { detached: true, stdio: "ignore", windowsHide: true });
+    const { command, args } = this.applyCommand(s);
+    // A detached PowerShell ends without running its script. This one is waited for, and starts the real helper itself.
+    if (s.packaging === "portable") return void spawnSync(command, args, { stdio: "ignore", windowsHide: true, timeout: 20_000 });
+    const child = spawn(command, args, { detached: true, stdio: "ignore" });
+    child.on("error", () => {});
     child.unref();
   }
 
-  private scriptFor(s: Staged): { command: string; args: string[] } | null {
+  private applyCommand(s: Staged): { command: string; args: string[] } {
     const pid = String(process.pid);
     const relaunch = this.relaunch ? "1" : "0";
     const dir = this.dir;
@@ -294,13 +296,13 @@ export class Updater {
       writeSync(script, APPIMAGE_SCRIPT);
       return { command: "/bin/sh", args: [script, pid, s.file, process.env.APPIMAGE!, relaunch] };
     }
-    // Windows: a hidden PowerShell so no console window flashes, which cmd.exe cannot promise.
+    // The installer waits for the app to close, and opens it again when told to.
+    if (s.packaging === "nsis") return { command: s.file, args: ["--updated", "/S", ...(this.relaunch ? ["--force-run"] : [])] };
     const script = join(dir, "apply.ps1");
-    writeSync(script, s.packaging === "nsis" ? NSIS_SCRIPT : PORTABLE_SCRIPT);
-    const target = s.packaging === "nsis" ? process.execPath : process.env.PORTABLE_EXECUTABLE_FILE!;
+    writeSync(script, PORTABLE_SCRIPT);
     return {
       command: "powershell.exe",
-      args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", script, "-ProcId", pid, "-Source", s.file, "-Target", target, "-Relaunch", relaunch],
+      args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", script, "-ProcId", pid, "-Source", s.file, "-Target", process.env.PORTABLE_EXECUTABLE_FILE!, "-Relaunch", relaunch],
     };
   }
 }
@@ -342,15 +344,15 @@ mv -f "$NEW" "$DEST" || cp -f "$NEW" "$DEST"
 exit 0
 `;
 
-const NSIS_SCRIPT = `param([int]$ProcId, [string]$Source, [string]$Target, [string]$Relaunch)
+// Starts itself again first: that second copy outlives the app, and waits until the portable file is free to replace.
+const PORTABLE_SCRIPT = `param([int]$ProcId, [string]$Source, [string]$Target, [string]$Relaunch, [switch]$Helper)
+if (-not $Helper) {
+  $again = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -ProcId {1} -Source "{2}" -Target "{3}" -Relaunch {4} -Helper' -f $PSCommandPath, $ProcId, $Source, $Target, $Relaunch
+  Start-Process -FilePath powershell.exe -WindowStyle Hidden -ArgumentList $again
+  exit
+}
 try { Wait-Process -Id $ProcId -Timeout 60 -ErrorAction SilentlyContinue } catch {}
-Start-Process -FilePath $Source -ArgumentList '/S' -Wait
-if ($Relaunch -eq '1') { Start-Process -FilePath $Target }
-`;
-
-const PORTABLE_SCRIPT = `param([int]$ProcId, [string]$Source, [string]$Target, [string]$Relaunch)
-try { Wait-Process -Id $ProcId -Timeout 60 -ErrorAction SilentlyContinue } catch {}
-for ($i = 0; $i -lt 20; $i++) {
+for ($i = 0; $i -lt 120; $i++) {
   try { Move-Item -LiteralPath $Source -Destination $Target -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 500 }
 }
 if ($Relaunch -eq '1') { Start-Process -FilePath $Target }
