@@ -38,6 +38,39 @@ describe("Journal", () => {
     expect(await journal.read(meta().path, list[KEEP - 1].file)).toBe(doc(10));
   });
 
+  it("keeps the state a project was opened in, however soon the first edit comes", async () => {
+    await journal.record(doc(1), meta(), { now: 1000, force: true });
+    await journal.record(doc(2), meta(), { now: 6000 });
+    await journal.record(doc(3), meta(), { now: 7000 });
+    const texts = await Promise.all((await journal.list(meta().path)).map(e => journal.read(meta().path, e.file)));
+    expect(texts).toEqual([doc(3), doc(1)]);
+  });
+
+  it("does the same when the opened text was already the newest version", async () => {
+    await journal.record(doc(1), meta(), { now: 1000 });
+    await journal.record(doc(1), meta(), { now: 2000, force: true });
+    await journal.record(doc(2), meta(), { now: 3000 });
+    expect(await journal.list(meta().path)).toHaveLength(2);
+  });
+
+  it("gives a copied project file a history of its own", async () => {
+    const a = meta(), b = { path: join(dir, "copy.openroll"), name: "copy" };
+    await writeFile(a.path, doc(1));
+    await journal.record(doc(1), a, { now: 1000 });
+    await writeFile(b.path, doc(1));
+    await journal.record(doc(1), b, { now: 2000, force: true });
+    await journal.record(doc(2), b, { now: 3000 });
+    expect(await journal.list(a.path)).toHaveLength(1);
+    expect(await journal.list(b.path)).toHaveLength(2);
+  });
+
+  it("follows a project file that was renamed", async () => {
+    const b = { path: join(dir, "b.openroll"), name: "b" };
+    await journal.record(doc(1), meta(), { now: 1000 });
+    await journal.record(doc(2), b, { now: 2000, force: true });
+    expect(await journal.list(b.path)).toHaveLength(2);
+  });
+
   it("skips text that has not changed", async () => {
     await journal.record(doc(1), meta(), { now: 1 });
     await journal.record(doc(1), meta(), { now: FOLD_MS * 5, force: true });

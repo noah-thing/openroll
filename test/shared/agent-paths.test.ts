@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentPathProblem } from "../../src/shared/paths";
+import { agentPathProblem, networkHost } from "../../src/shared/paths";
 
 const mac = (path: string, access: "read" | "write") => agentPathProblem(path, "darwin", "/Users/sam", access);
 const win = (path: string, access: "read" | "write") => agentPathProblem(path, "win32", "C:\\Users\\Sam", access);
@@ -32,8 +32,25 @@ describe("agentPathProblem", () => {
     expect(win("C:\\Users\\Sam\\AppData\\Roaming\\a.png", "write")).toMatch(/AppData/);
   });
 
+  it("sees through other Windows spellings of the same folders", () => {
+    expect(win("C:\\Windows.\\a.png", "write")).toMatch(/system/);
+    expect(win("C:\\Users\\Sam\\AppData. .\\a.png", "write")).toMatch(/AppData/);
+    expect(win("C:\\PROGRA~1\\a.png", "write")).toMatch(/full folder names/);
+    expect(win("D:\\Edits\\cut~2.mp4", "write")).toBeNull();
+  });
+
   it("still reads from places it will not write", () => {
     expect(mac("/Library/Audio/Apple Loops/loop.wav", "read")).toBeNull();
     expect(win("C:\\Windows\\Media\\ding.wav", "read")).toBeNull();
+  });
+});
+
+describe("networkHost", () => {
+  it("names the server of a share and nothing else", () => {
+    expect(networkHost("\\\\nas\\footage\\a.mp4", "win32")).toBe("nas");
+    expect(networkHost("//10.0.0.4/x/a.mp4", "win32")).toBe("10.0.0.4");
+    expect(networkHost("C:\\Videos\\a.mp4", "win32")).toBeNull();
+    expect(networkHost("\\\\?\\C:\\Videos\\a.mp4", "win32")).toBeNull();
+    expect(networkHost("//nas/footage/a.mp4", "darwin")).toBeNull();
   });
 });

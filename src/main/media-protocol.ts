@@ -15,9 +15,20 @@ import { pathKey } from "../shared/paths";
 export const SCHEME = "openroll-media";
 
 const allowed = new Set<string>();
+const sources = new Set<string>();
 
 export function allowPath(path: string): void {
   allowed.add(normal(path));
+}
+
+/** Footage a project uses. It can be read like any allowed file, and no export may replace it. */
+export function allowSource(path: string): void {
+  allowPath(path);
+  sources.add(normal(path));
+}
+
+export function isSource(path: string): boolean {
+  return sources.has(normal(path));
 }
 
 export function isAllowed(path: string): boolean {

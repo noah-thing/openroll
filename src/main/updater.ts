@@ -36,6 +36,8 @@ export class Updater {
   private offered: Release | null = null;
   /** Someone is waiting for the answer of the check that is running. */
   private asked = false;
+  /** The version applied at the last quit that did not take, for example because Windows blocked the installer, and how often. */
+  private attempted: { version: string; tries: number } | null = null;
 
   constructor(
     private send: (s: UpdateState) => void,
@@ -62,9 +64,20 @@ export class Updater {
   /** Called once at startup: look soon after launch, then check again every few hours if a day has passed. */
   start(): void {
     if (!app.isPackaged && !process.env.OPENROLL_UPDATE_FEED) return;
+    void this.readAttempt();
     setTimeout(() => void this.maybeCheck(), 20_000).unref();
     this.timer = setInterval(() => void this.maybeCheck(), 4 * 60 * 60 * 1000);
     this.timer.unref();
+  }
+
+  private get attempt(): string {
+    return join(app.getPath("userData"), "update-attempt.json");
+  }
+
+  private async readAttempt(): Promise<void> {
+    const last = await readFile(this.attempt, "utf8").then(t => JSON.parse(t) as { version: string; tries: number }).catch(() => null);
+    if (last && isNewer(String(last.version), app.getVersion())) this.attempted = last;
+    else if (last) await rm(this.attempt, { force: true }).catch(() => {});
   }
 
   /** With automatic updates off we still look, but only offer; nothing downloads until asked. */
@@ -172,8 +185,10 @@ export class Updater {
     const rt = this.runtime();
     const picked = pickAsset(release.assets, rt);
     const packaging = packagingFor(rt);
+    // Shutting down can cut one try short. After two, a third would fail as well.
+    const stuck = this.attempted?.version === release.version && this.attempted.tries >= 2;
     // A deb or a read only install cannot replace itself; tell the person and point at the release.
-    if (!picked || packaging === "deb" || !(await this.canReplaceSelf(packaging))) {
+    if (!picked || packaging === "deb" || stuck || !(await this.canReplaceSelf(packaging))) {
       await this.noteChecked();
       return this.set({ status: "manual", version: release.version, pageUrl: release.pageUrl, asked: this.asked });
     }
@@ -274,12 +289,18 @@ export class Updater {
     if (!s) return;
     this.staged = null;
     if (!app.isPackaged && !process.env.OPENROLL_UPDATE_APPLY) return;
-    const { command, args } = this.applyCommand(s);
-    // A detached PowerShell ends without running its script. This one is waited for, and starts the real helper itself.
-    if (s.packaging === "portable") return void spawnSync(command, args, { stdio: "ignore", windowsHide: true, timeout: 20_000 });
-    const child = spawn(command, args, { detached: true, stdio: "ignore" });
-    child.on("error", () => {});
-    child.unref();
+    try {
+      writeSync(this.attempt, JSON.stringify({ version: s.version, tries: this.attempted?.version === s.version ? this.attempted.tries + 1 : 1 }));
+      const { command, args } = this.applyCommand(s);
+      // A detached PowerShell ends without running its script. This one is waited for, and starts the real helper itself.
+      if (s.packaging === "portable") return void spawnSync(command, args, { stdio: "ignore", windowsHide: true, timeout: 20_000 });
+      const child = spawn(command, args, { detached: true, stdio: "ignore" });
+      child.on("error", () => {});
+      child.unref();
+    } catch (err) {
+      // The rest of quitting still has to happen. The next start sees the attempt and offers the download page.
+      console.warn("the update could not be applied:", (err as Error).message);
+    }
   }
 
   private applyCommand(s: Staged): { command: string; args: string[] } {

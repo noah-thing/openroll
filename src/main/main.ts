@@ -5,9 +5,9 @@ import { constants, existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { allowPath, handleMediaProtocol, isAllowed, mediaScheme } from "./media-protocol";
+import { allowPath, allowSource, handleMediaProtocol, isAllowed, isSource, mediaScheme } from "./media-protocol";
 import type { CacheInfo, FileInfo, RecentProject, SaveResult, SystemInfo } from "../shared/api";
-import { agentPathProblem, isInside, safeFileName, samePath } from "../shared/paths";
+import { agentPathProblem, isInside, networkHost, safeFileName, samePath } from "../shared/paths";
 import { renameBusy } from "./fs-retry";
 import { launcherPath } from "./launch-target";
 import { OutputWriters, withExtension } from "./output-writers";
@@ -154,9 +154,7 @@ function createWindow(): void {
       e.preventDefault();
       closeAfterFlush = true;
       win?.webContents.send("menu", "flush-and-close");
-      // A page that is busy or gone must not keep the window open; the journal has the last save.
-      clearTimeout(flushTimer);
-      flushTimer = setTimeout(() => finishClose(), 2500);
+      waitForFlush(Date.now());
     }
   });
   win.webContents.on("render-process-gone", (_e, details) => {
@@ -165,6 +163,8 @@ function createWindow(): void {
   win.on("closed", () => {
     win = null;
   });
+  // Windows ends the process at shutdown without the usual quit events.
+  win.on("session-end", () => session.end());
 
   if (isDev) void win.loadURL(process.env.OPENROLL_DEV_URL!);
   else void win.loadURL(`${APP_SCHEME}://app/index.html`);
@@ -183,6 +183,27 @@ function finishClose(): void {
   if (quitRequested) app.quit();
 }
 let closeAfterFlush = false;
+
+/**
+ * A page that is busy or gone must not keep the window open; the journal has the last save. A save
+ * on a slow disk is different: it gets time to finish, and the person decides when it does not.
+ */
+function waitForFlush(since: number): void {
+  clearTimeout(flushTimer);
+  flushTimer = setTimeout(() => {
+    if (!saves.busy) finishClose();
+    else if (Date.now() - since < 20_000) waitForFlush(since);
+    else void askAfterFailedSave();
+  }, 2500);
+}
+
+async function askAfterFailedSave(): Promise<void> {
+  if (!closeAfterFlush) return;
+  clearTimeout(flushTimer);
+  closeAfterFlush = false;
+  if (await confirmUnsaved()) finishClose();
+  else quitRequested = false;
+}
 
 async function confirmUnsaved(): Promise<boolean> {
   if (!win) return true;
@@ -266,7 +287,7 @@ function registerIpc(): void {
     for (const p of r.filePaths) {
       const i = await info(p);
       if (i) {
-        allowPath(p);
+        allowSource(p);
         out.push(i);
       }
     }
@@ -286,10 +307,10 @@ function registerIpc(): void {
     if (!Array.isArray(paths)) return [];
     const out: FileInfo[] = [];
     for (const p of paths) {
-      if (typeof p !== "string" || !MEDIA_EXT.includes(extname(p).slice(1).toLowerCase())) continue;
+      if (typeof p !== "string" || !isMediaFile(p)) continue;
       const i = await info(p);
       if (i) {
-        allowPath(p);
+        allowSource(p);
         out.push(i);
       }
     }
@@ -313,6 +334,10 @@ function registerIpc(): void {
       : await dialog.showSaveDialog(win!, { defaultPath: join(app.getPath("videos"), name), filters: offered });
     if (r.canceled || !r.filePath) return null;
     const file = offered.length === 1 ? withExtension(r.filePath, wanted) : r.filePath;
+    if (isSource(file)) {
+      await dialog.showMessageBox(win!, { type: "warning", message: `${basename(file)} is footage in a project`, detail: "Exporting over it would destroy the original. Save the export under another name.", noLink: true });
+      return null;
+    }
     return { id: await writers.create(file), path: file };
   });
 
@@ -327,6 +352,7 @@ function registerIpc(): void {
     if (!isAbsolute(path) || !ok.test(path)) throw new Error("Give an absolute file path ending in a video, audio, image or subtitle extension.");
     const problem = agentPathProblem(path, process.platform, app.getPath("home"), "write");
     if (problem) throw new Error(problem);
+    if (isSource(path)) throw new Error(`${path} is footage that was imported. Exporting over it would destroy the original, so pick another name.`);
     await mkdir(dirname(path), { recursive: true });
     return { id: await writers.create(path), path };
   });
@@ -335,11 +361,11 @@ function registerIpc(): void {
     if (!Array.isArray(paths)) return [];
     const out: FileInfo[] = [];
     for (const p of paths) {
-      if (typeof p !== "string" || !isAbsolute(p) || !MEDIA_EXT.includes(extname(p).slice(1).toLowerCase())) continue;
+      if (typeof p !== "string" || !isAbsolute(p) || !isMediaFile(p)) continue;
       if (agentPathProblem(p, process.platform, app.getPath("home"), "read")) continue;
       const i = await info(p);
       if (i) {
-        allowPath(p);
+        allowSource(p);
         out.push(i);
       }
     }
@@ -387,15 +413,18 @@ function registerIpc(): void {
 
   ipcMain.handle("projects:load", async (_e, path: unknown) => {
     if (typeof path !== "string" || !path.endsWith(".openroll")) return null;
-    const text = await readFile(path, "utf8").catch(() => null);
+    const text = await readFile(path, "utf8");
     if (text) {
+      const known = (await journal.idForPath(path)) !== null;
       session.setProject(path);
       // The state the project had when this session began, so any session can be rolled back whole.
       void journal.record(text, { path, name: basename(path, ".openroll") }, { force: true }).catch(() => {});
       // Media referenced by a project the user opened is theirs to read.
       try {
         const doc = JSON.parse(text);
-        for (const m of Object.values<{ path?: unknown }>(doc.media ?? {})) if (typeof m?.path === "string") allowPath(m.path);
+        const paths = Object.values<{ path?: unknown }>(doc.media ?? {}).map(m => m?.path).filter((p): p is string => typeof p === "string" && isMediaFile(p));
+        const refused = known ? new Set<string>() : await refusedHosts(paths);
+        for (const p of paths) if (!refused.has(networkHost(p, process.platform) ?? "")) allowSource(p);
       } catch {
         /* the renderer reports bad JSON itself */
       }
@@ -418,7 +447,9 @@ function registerIpc(): void {
         const matches = current === wanted || (current.startsWith(wanted + " ") && /^\d+$/.test(current.slice(wanted.length + 1)));
         if (name && !matches && samePath(dirname(target), projectsDir(), process.platform) && existsSync(target)) {
           try {
-            const renamed = await freshProjectPath(wanted);
+            const plain = join(dirname(target), wanted + ".openroll");
+            // "trip" to "Trip" is the same file on Windows and Mac, so its new name only looks taken.
+            const renamed = samePath(plain, target, process.platform) ? plain : await freshProjectPath(wanted);
             await renameBusy(target, renamed);
             await rm(target + ".bak", { force: true });
             const oldThumb = join(thumbsDir(), hash(target) + ".jpg");
@@ -465,7 +496,7 @@ function registerIpc(): void {
     let path = join(dir, `${clean}.${ext}`);
     for (let n = 2; existsSync(path); n++) path = join(dir, `${clean} ${n}.${ext}`);
     await writeFile(path, data);
-    allowPath(path);
+    allowSource(path);
     return info(path);
   });
 
@@ -561,7 +592,7 @@ function registerIpc(): void {
   });
 
   if (process.env.OPENROLL_QA) {
-    ipcMain.handle("qa:allow", async (_e, paths: string[]) => Promise.all(paths.map(async p => (allowPath(p), info(p)))));
+    ipcMain.handle("qa:allow", async (_e, paths: string[]) => Promise.all(paths.map(async p => (allowSource(p), info(p)))));
   }
 
   ipcMain.on("window:title", (_e, title: unknown) => {
@@ -572,18 +603,42 @@ function registerIpc(): void {
     win?.setDocumentEdited(dirty);
     if (!dirty && closeAfterFlush) finishClose();
   });
-  ipcMain.on("window:save-failed", async () => {
-    if (!closeAfterFlush) return;
-    clearTimeout(flushTimer);
-    closeAfterFlush = false;
-    if (await confirmUnsaved()) finishClose();
-    else quitRequested = false;
-  });
+  ipcMain.on("window:save-failed", () => void askAfterFailedSave());
   ipcMain.handle("window:confirm-unsaved", () => confirmUnsaved());
   ipcMain.on("window:close-now", () => {
     quitting = true;
     win?.close();
   });
+}
+
+function isMediaFile(path: string): boolean {
+  return MEDIA_EXT.includes(extname(path).slice(1).toLowerCase());
+}
+
+/**
+ * Opening a file on a Windows share sends the person's sign in to that server, so a project that
+ * was never opened here before does not get to do that on its own.
+ */
+async function refusedHosts(paths: string[]): Promise<Set<string>> {
+  const hosts = [...new Set(paths.map(p => networkHost(p, process.platform)).filter((h): h is string => h !== null))];
+  if (!hosts.length || !win) return new Set();
+  const { response } = await dialog.showMessageBox(win, {
+    type: "question",
+    message: `This project uses files on ${hosts.join(", ")}`,
+    detail: "Opening them signs in to that server with your Windows account. Only go on if you know it.",
+    buttons: ["Open without them", "Use the files"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  return response === 1 ? new Set() : new Set(hosts);
+}
+
+/** What exports and conversions left behind when the app was killed. Raw frames can run to many gigabytes. */
+async function sweepCache(): Promise<void> {
+  await rm(join(cacheDir(), "export"), { recursive: true, force: true }).catch(() => {});
+  const derived = join(cacheDir(), "derived");
+  for (const name of await readdir(derived).catch(() => [] as string[])) if (name.endsWith(".part")) await rm(join(derived, name), { force: true }).catch(() => {});
 }
 
 function hash(s: string): string {
@@ -728,6 +783,7 @@ app.whenReady().then(() => {
   if (secondLaunch) return;
   nativeTheme.themeSource = "dark";
   session.begin();
+  void sweepCache();
   updater.start();
   void news.start();
   void control.start().catch(err => console.warn("AI control is unavailable:", err.message));

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { HistoryEntry } from "../shared/api";
@@ -24,6 +25,8 @@ const SAFE_ID = /^\w[\w.-]{0,79}$/;
 
 export class Journal {
   private queue = new Serial();
+  /** By folder, the version this run's saves are folding into. Any other version is finished and stays as it is. */
+  private open = new Map<string, string>();
 
   constructor(private root: string, private platform: string = process.platform) {}
 
@@ -51,8 +54,9 @@ export class Journal {
   }
 
   private async write(json: string, meta: Meta, opts: { force?: boolean; now?: number }): Promise<void> {
-    const id = Journal.idOf(json);
-    if (!id) return;
+    const project = Journal.idOf(json);
+    if (!project) return;
+    const id = await this.folderFor(project, meta.path);
     const dir = this.dirFor(id);
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, "meta.json"), JSON.stringify(meta));
@@ -60,10 +64,11 @@ export class Journal {
     const versions = await this.versions(dir);
     const newest = versions[0];
     const now = opts.now ?? Date.now();
+    if (opts.force) this.open.delete(id);
     if (newest) {
       const text = await readFile(join(dir, newest.file), "utf8").catch(() => null);
       if (text === json) return;
-      if (!opts.force && now - newest.started < FOLD_MS) {
+      if (this.open.get(id) === newest.file && now - newest.started < FOLD_MS) {
         await this.writeAtomic(join(dir, newest.file), json);
         return;
       }
@@ -72,7 +77,32 @@ export class Journal {
     let stamp = now;
     while (versions.some(v => v.started === stamp)) stamp++;
     await this.writeAtomic(join(dir, `${stamp}.json`), json);
+    if (!opts.force) this.open.set(id, `${stamp}.json`);
     for (const old of versions.slice(KEEP - 1)) await rm(join(dir, old.file), { force: true });
+  }
+
+  /**
+   * The folder that keeps versions of the project at this path. A project file copied in the file
+   * manager keeps its id, so a second file with the same id gets a folder of its own. A file that
+   * was renamed or moved is found by its old path being gone.
+   */
+  private async folderFor(id: string, path: string): Promise<string> {
+    const names = (await readdir(this.root).catch(() => [] as string[])).filter(n => n === id || n.startsWith(id + "~"));
+    let moved: string | null = null;
+    for (const name of names) {
+      const meta = await this.metaOf(name);
+      if (meta && samePath(meta.path, path, this.platform)) return name;
+      if (!meta || !existsSync(meta.path)) moved ??= name;
+    }
+    if (moved || !names.length) return moved ?? id;
+    let n = 2;
+    while (names.includes(`${id}~${n}`)) n++;
+    return `${id}~${n}`;
+  }
+
+  private async metaOf(folder: string): Promise<Meta | null> {
+    const meta = await readFile(join(this.dirFor(folder), "meta.json"), "utf8").then(t => JSON.parse(t) as Meta).catch(() => null);
+    return typeof meta?.path === "string" ? meta : null;
   }
 
   private async writeAtomic(path: string, text: string): Promise<void> {
@@ -109,8 +139,8 @@ export class Journal {
     const names = await readdir(this.root).catch(() => [] as string[]);
     let best: { id: string; time: number } | null = null;
     for (const id of names) {
-      const meta = await readFile(join(this.dirFor(id), "meta.json"), "utf8").then(t => JSON.parse(t) as Meta).catch(() => null);
-      if (!meta || typeof meta.path !== "string" || !samePath(meta.path, projectPath, this.platform)) continue;
+      const meta = await this.metaOf(id);
+      if (!meta || !samePath(meta.path, projectPath, this.platform)) continue;
       const time = (await stat(join(this.dirFor(id), "meta.json")).catch(() => null))?.mtimeMs ?? 0;
       if (!best || time > best.time) best = { id, time };
     }

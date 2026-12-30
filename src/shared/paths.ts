@@ -2,7 +2,8 @@
 
 /** What two spellings of one file share: separators and, where the file system ignores case, case. */
 export function pathKey(path: string, platform: string): string {
-  const slashed = platform === "win32" ? path.replace(/\\/g, "/") : path;
+  // Windows drops dots and spaces at the end of a name, so "AppData." opens AppData.
+  const slashed = platform === "win32" ? path.replace(/\\/g, "/").replace(/([^/. ])[. ]+(?=\/|$)/g, "$1") : path;
   const key = collapse(slashed).replace(/(?<=.)\/+$/, "");
   // NTFS and APFS (by default) ignore case; Linux file systems do not.
   return platform === "win32" || platform === "darwin" ? key.toLowerCase() : key;
@@ -28,6 +29,11 @@ export function samePath(a: string, b: string, platform: string): boolean {
 export function isInside(path: string, dir: string, platform: string): boolean {
   const p = pathKey(path, platform), d = pathKey(dir, platform);
   return p === d || p.startsWith(d.endsWith("/") ? d : d + "/");
+}
+
+/** The server behind a Windows network path, or null for a file on this computer. */
+export function networkHost(path: string, platform: string): string | null {
+  return platform === "win32" ? (/^[\\/]{2}([^\\/?.][^\\/]*)/.exec(path)?.[1] ?? null) : null;
 }
 
 const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i;
@@ -62,6 +68,8 @@ export function agentPathProblem(path: string, platform: string, home: string, a
   if (platform === "win32" && /^[\\/]{2}/.test(path)) return "Network paths are not allowed for AI tools. Copy the file to a local folder first.";
   const key = pathKey(path, platform);
   const parts = key.split("/").filter(Boolean);
+  // C:\PROGRA~1 is Program Files; the checks below only know the long names.
+  if (platform === "win32" && parts.slice(0, -1).some(part => /^[^.]{1,8}~\d+(\.\w{0,3})?$/.test(part))) return "Give the full folder names, without short forms like PROGRA~1.";
   if (isInside(path, home, platform)) {
     const below = key.slice(pathKey(home, platform).length).split("/").filter(Boolean);
     if (below[0]?.startsWith(".")) return "AI tools cannot use hidden folders in the home directory.";

@@ -50,9 +50,16 @@ export async function writeFileAtomic(target: string, text: string, backup = fal
 /** Runs jobs one at a time in the order they arrive. A failure does not stop the ones behind it. */
 export class Serial {
   private tail: Promise<unknown> = Promise.resolve();
+  private waiting = 0;
+
+  /** A job is running or queued. */
+  get busy(): boolean {
+    return this.waiting > 0;
+  }
 
   run<T>(job: () => Promise<T>): Promise<T> {
-    const result = this.tail.then(job, job);
+    this.waiting++;
+    const result = this.tail.then(job, job).finally(() => this.waiting--);
     this.tail = result.catch(() => {});
     return result;
   }

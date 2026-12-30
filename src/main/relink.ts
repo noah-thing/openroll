@@ -3,7 +3,8 @@ import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { FileInfo } from "../shared/api";
 import { baseName, dirName, matchFiles, nameKey, startFolders, wantedNames, type FoundFile, type MissingFile, type RelinkMatch } from "../shared/relink";
-import { allowPath } from "./media-protocol";
+import { networkHost } from "../shared/paths";
+import { allowSource, isAllowed } from "./media-protocol";
 
 const SKIP = /^(\.|\$|node_modules$|Library$|AppData$|System Volume Information$)/;
 const MAX_FILES = 60_000;
@@ -35,7 +36,7 @@ export async function scan(root: string, depth: number, names: Set<string>, foun
 async function toInfo(path: string): Promise<FileInfo | null> {
   const s = await stat(path).catch(() => null);
   if (!s?.isFile()) return null;
-  allowPath(path);
+  allowSource(path);
   return { path, name: baseName(path), size: s.size, mtime: Math.round(s.mtimeMs) };
 }
 
@@ -48,11 +49,14 @@ async function infos(matches: RelinkMatch[]): Promise<(RelinkMatch & { file: Fil
   return out;
 }
 
+/** A share the person did not agree to use. Even asking whether a file is there signs in to that server. */
+const offLimits = (path: string) => networkHost(path, process.platform) !== null && !isAllowed(path);
+
 export function registerRelinkIpc(win: () => BrowserWindow | null): void {
   ipcMain.handle("relink:missing", async (_e, paths: unknown): Promise<string[]> => {
     if (!Array.isArray(paths)) return [];
     const out: string[] = [];
-    for (const p of paths) if (typeof p === "string" && !(await stat(p).then(s => s.isFile()).catch(() => false))) out.push(p);
+    for (const p of paths) if (typeof p === "string" && (offLimits(p) || !(await stat(p).then(s => s.isFile()).catch(() => false)))) out.push(p);
     return out;
   });
 
@@ -62,6 +66,7 @@ export function registerRelinkIpc(win: () => BrowserWindow | null): void {
     const found: FoundFile[] = [];
     const seen = new Set<string>();
     for (const m of missing) {
+      if (offLimits(m.path)) continue;
       for (const dir of startFolders(m.path)) {
         if (seen.has(dir)) continue;
         seen.add(dir);
