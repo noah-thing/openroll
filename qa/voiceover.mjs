@@ -50,6 +50,18 @@ export default async function ({ page, shot }) {
   await page.waitForFunction(() => Object.values(window.__or.editor.project.media).filter(m => m.origin === "recording").length === 2, null, { timeout: 15000 }).catch(() => {});
   check("leaving mid take keeps it and stops playback", (await takes()) === 2 && !(await playing()));
 
+  // Going home mid take keeps it too: it is in the project when that opens again.
+  await page.click('.rail button:has-text("Audio")');
+  await page.click(".aud-rec");
+  await page.waitForSelector(".aud-count");
+  await page.waitForFunction(() => !document.querySelector(".aud-count"), null, { timeout: 6000 });
+  await page.waitForTimeout(1200);
+  await page.click(".top .mark");
+  await page.waitForSelector(".home-card");
+  await page.click(".home-card >> nth=0");
+  await page.waitForSelector(".clip");
+  check("going home mid take keeps it", (await takes()) === 3, String(await takes()));
+
   // detach audio from the video clip
   await page.evaluate(() => {
     const e = window.__or.editor;

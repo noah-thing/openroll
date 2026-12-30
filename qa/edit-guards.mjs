@@ -145,6 +145,20 @@ export default async function ({ app, page, shot }) {
   const texts = (await project(page)).tracks.flatMap(t => t.items).filter(i => i.type === "caption").map(i => i.words.map(w => w.text).join(" "));
   check("a line found by search can be corrected", texts.includes("the first line") && texts.length === 2, texts.join(" | "));
 
+  // Undo from the menu, which is how Cmd Z arrives on a Mac
+  const undoMenu = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send("menu", "undo"));
+  const typed = await steps();
+  const find = page.getByPlaceholder("Find in captions");
+  await find.click();
+  await page.keyboard.type("x");
+  await undoMenu();
+  await settle();
+  check("undo in a text field undoes the typing", (await steps()) === typed && (await find.inputValue()) === "teh", await find.inputValue());
+  await page.locator(".tl-bar .zoom").focus();
+  await undoMenu();
+  await settle();
+  check("undo with a slider in focus undoes the edit", (await steps()) === typed - 1);
+
   // The smallest window
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(960, 600));
   await page.waitForTimeout(400);

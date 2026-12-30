@@ -53,7 +53,7 @@ async function waitFor<T>(get: () => T | null | undefined, ms: number, what: str
 async function openProject(p: Project, path: string | null): Promise<Editor> {
   if (!agentContext.open) throw new Error("OpenRoll is still starting.");
   const previous = agentContext.editor;
-  await previous?.save();
+  await previous?.finish();
   if (previous?.saveState === "error") throw new Error(`${previous.project.name} is open and its latest changes could not be saved, so it stays open. Check that its disk is connected and has space.`);
   previous?.dispose();
   agentContext.open(p, path);

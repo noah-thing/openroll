@@ -24,6 +24,8 @@ export function AudioPanel({ editor }: { editor: Editor }) {
   // Each take gets its own flag, so cancelling and starting again cannot revive the old countdown.
   const cancelled = useRef({ value: false });
   const opening = useRef(false);
+  /** The last take on its way to the timeline. */
+  const placing = useRef<Promise<void> | null>(null);
   const sounds = Object.values(media).filter(m => m.kind === "audio");
 
   // Opening another tab ends the take like the button does, so what was said is kept.
@@ -35,6 +37,14 @@ export function AudioPanel({ editor }: { editor: Editor }) {
       void leave.current(true);
     },
     [],
+  );
+  useEffect(
+    () =>
+      editor.beforeClose(async () => {
+        await leave.current(true);
+        await placing.current;
+      }),
+    [editor],
   );
 
   // Level meter, driven outside React so it does not re-render the panel 60 times a second.
@@ -85,13 +95,14 @@ export function AudioPanel({ editor }: { editor: Editor }) {
       setPhase({ name: "idle" });
       return;
     }
-    if (phase.name !== "recording") return;
+    const rec = recorder.current;
+    if (phase.name !== "recording" || !rec) return;
+    recorder.current = null;
     const at = phase.at;
     editor.player?.pause();
     setPhase({ name: "idle" });
-    const take = await recorder.current!.stop();
-    recorder.current = null;
-    await placeRecording(editor, take, at);
+    placing.current = rec.stop().then(take => placeRecording(editor, take, at));
+    await placing.current;
     if (left) editor.toast("Recording stopped and added to the timeline");
   }
 

@@ -18,6 +18,11 @@ function typing(target: EventTarget | null): boolean {
   return el.isContentEditable || /^(TEXTAREA|SELECT)$/.test(el.tagName);
 }
 
+/** Whether the focus is somewhere with its own undo and select all. A slider or a menu also takes keys, but holds no text. */
+function inText(el: Element | null): boolean {
+  return typing(el) && el!.tagName !== "SELECT" && (el as HTMLInputElement).type !== "range";
+}
+
 /** Commands worth repeating while the key is held. Play would flicker, and duplicate would pile up clips. */
 const REPEATS = new Set(["frame-back", "frame-forward", "second-back", "second-forward", "prev-edit", "next-edit", "undo", "redo", "zoom-in", "zoom-out"]);
 
@@ -46,7 +51,7 @@ export function useShortcuts(editor: Editor, hooks: ShortcutHooks): void {
 
     const run = (id: string): boolean => {
       if (id === "flush-and-close") {
-        void editor.save().then(() => {
+        void editor.finish().then(() => {
           if (editor.saveState === "saved") window.openroll.setDirty(false);
           else if (editor.saveState === "error") window.openroll.saveFailed();
         });
@@ -99,7 +104,7 @@ export function useShortcuts(editor: Editor, hooks: ShortcutHooks): void {
         live().onHome();
         return;
       }
-      if (cmd in TEXT_COMMANDS && typing(document.activeElement)) return void document.execCommand(TEXT_COMMANDS[cmd]);
+      if (cmd in TEXT_COMMANDS && inText(document.activeElement)) return void document.execCommand(TEXT_COMMANDS[cmd]);
       // Other menu items arrive even while typing; route them anyway, the user clicked the menu.
       run(cmd);
     });

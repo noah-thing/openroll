@@ -29,7 +29,7 @@ export function App() {
 
   const close = useCallback(async () => {
     if (!editor) return;
-    await editor.save();
+    await editor.finish();
     if (editor.saveState === "error" && !(await window.openroll.confirmUnsaved())) return;
     await editor.saveThumb(true);
     editor.dispose();
@@ -41,7 +41,7 @@ export function App() {
     const onOpen = (ev: Event) => {
       const { project, path, note } = (ev as CustomEvent<OpenRequest>).detail;
       void (async () => {
-        await editor?.save();
+        await editor?.finish();
         if (editor?.saveState === "error" && !(await window.openroll.confirmUnsaved())) return;
         editor?.dispose();
         const next = open(project, path);

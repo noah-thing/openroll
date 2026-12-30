@@ -1,6 +1,7 @@
 // Listening for captions takes a while, and the project does not stand still: a clip moves, or the
 // project is closed and opened again. Needs speech_video_en.mp4 in the test media.
 import { readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { check, openProject, project } from "./lib.mjs";
 
@@ -43,5 +44,15 @@ export default async function ({ page, userData }) {
   await page.waitForTimeout(1200);
   const dir = join(userData, "projects");
   const saved = JSON.parse(readFileSync(join(dir, readdirSync(dir, { recursive: true }).find(f => f.endsWith(".openroll"))), "utf8"));
-  check("a closed project cannot write over the open one", saved.settings.width === 1080 && saved.name !== "stale", `${saved.settings.width} ${saved.name}`);
+  check("an old copy cannot write over the project that is open", saved.settings.width === 1080 && saved.name !== "stale", `${saved.settings.width} ${saved.name}`);
+
+  // A file that finishes importing after its project closed still ends up in it.
+  const last = await page.evaluateHandle(() => window.__or.editor);
+  await page.locator(".mark").click();
+  await page.waitForSelector(".home-card");
+  await last.evaluate(async (e, path) => window.__or.importFiles(e, await window.openroll.qa.allow([path])), join(process.env.OPENROLL_TESTMEDIA ?? join(homedir(), "openroll-testmedia"), "ferry.jpg"));
+  await page.waitForTimeout(1200);
+  await page.locator(".home-card").first().click();
+  await page.waitForSelector(".clip");
+  check("a late import lands in the closed project", Object.values((await project(page)).media).some(m => m.name === "ferry.jpg"));
 }

@@ -31,6 +31,8 @@ const SAVE_DELAY = 400;
  * saved, and nothing writes to the project behind the history's back.
  */
 export class Editor {
+  /** Who opened each project file last. */
+  private static opened = new Map<string, Editor>();
   project: Project;
   path: string | null;
   selection: string[] = [];
@@ -49,12 +51,21 @@ export class Editor {
   private writing: Promise<void> | null = null;
   private toastId = 0;
   private stopDerived: (() => void) | null = null;
-  /** The screen moved on. A job that finishes late must not save its old copy over newer edits. */
   private closed = false;
+  private closers = new Set<() => Promise<unknown>>();
 
   constructor(project?: Project, path: string | null = null) {
     this.project = project ?? createProject();
     this.path = path;
+    if (path) Editor.opened.set(path, this);
+  }
+
+  /**
+   * An import or a take that ends after its project closed still lands in the file. Once that file
+   * was opened again this copy is old, and saving it would undo what was done since.
+   */
+  private get stale(): boolean {
+    return this.closed && this.path !== null && Editor.opened.get(this.path) !== this;
   }
 
   subscribe = (fn: Listener): (() => void) => {
@@ -109,7 +120,7 @@ export class Editor {
    * call `endGroup()` when the gesture ends.
    */
   apply(label: string, fn: (p: Project) => Project, group?: string): boolean {
-    if (this.closed) return false;
+    if (this.stale) return false;
     const before = this.project;
     const next = fn(before);
     // A trim against the end of the footage or a slider let go where it was is not a step to undo.
@@ -125,7 +136,7 @@ export class Editor {
    */
   annotateMedia(id: string, patch: Partial<MediaRef>): void {
     const m = this.project.media[id];
-    if (!m || this.closed) return;
+    if (!m || this.stale) return;
     this.commit({ ...this.project, media: { ...this.project.media, [id]: { ...m, ...patch } } });
   }
 
@@ -270,8 +281,20 @@ export class Editor {
     return tracked;
   }
 
+  /** Something that has to end before the project closes, such as a take being recorded. */
+  beforeClose(end: () => Promise<unknown>): () => void {
+    this.closers.add(end);
+    return () => void this.closers.delete(end);
+  }
+
+  /** Save for the last time: ends what is still running first. */
+  async finish(): Promise<void> {
+    await Promise.allSettled([...this.closers].map(end => end()));
+    await this.save();
+  }
+
   private async write(): Promise<void> {
-    if (this.saveState === "saved") return;
+    if (this.saveState === "saved" || this.stale) return;
     this.saveState = "saving";
     this.emit();
     const snapshot = this.project;
@@ -282,6 +305,7 @@ export class Editor {
       this.emit();
       return;
     }
+    if (r.path && r.path !== this.path) Editor.opened.set(r.path, this);
     this.path = r.path ?? this.path;
     void this.saveThumb();
     // An edit may have landed while we were writing; that one saves on its own timer.
