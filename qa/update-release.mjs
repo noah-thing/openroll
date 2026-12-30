@@ -1,7 +1,7 @@
 // Takes an installed, published OpenRoll to a new build with its own updater, the way it happens for people:
 // find, download, verify, quit, replace, reopen. Run it on the draft before publishing.
 // usage: node qa/update-release.mjs <installed app> <folder with the new release's files> <new version> [--quit]
-// With --quit the window is closed and nothing should open again.
+// With --quit the app is quit and nothing should open again.
 import { chromium } from "playwright-core";
 import { execFileSync, spawn } from "node:child_process";
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -94,7 +94,9 @@ try {
   check(`${from} downloads and verifies ${version}`, s.status === "ready" && s.version === version, JSON.stringify({ ...s, notes: undefined }));
   check("it asks to restart", (await old.page.locator(".update-notice").innerText()).includes("Update ready"));
   const ended = new Promise(r => old.child.once("exit", r));
-  await old.page.evaluate(quit => (quit ? window.close() : void window.openroll.updates.installNow()), quitOnly).catch(() => {});
+  // A Mac app stays open without windows, so there it takes the signal that quits it like Cmd Q.
+  if (quitOnly && process.platform === "darwin") old.child.kill("SIGTERM");
+  else await old.page.evaluate(quit => (quit ? window.close() : void window.openroll.updates.installNow()), quitOnly).catch(() => {});
   await Promise.race([ended, sleep(20_000)]);
   for (let i = 0; i < 120 && installed() !== version; i++) await sleep(1000);
   check("the new version is installed", installed() === version, installed());
