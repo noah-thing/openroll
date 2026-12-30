@@ -1,40 +1,52 @@
 {
   "items": [
     {
-      "id": "update-0-2-2-windows",
-      "date": "2026-12-18",
-      "title": "OpenRoll 0.2.2 is out, download it once",
-      "body": "Older versions download updates on Windows but never install them. This one fixes that, so later updates arrive on their own.\n\nSettings also has a gear button at the top of the window now. Until you update, Ctrl and , opens it.",
+      "id": "maintenance-0-2-3",
+      "date": "2026-12-30",
+      "title": "OpenRoll 0.2.3 is out",
+      "body": "Hi! We've been doing some maintenance. This version has more than 50 fixes for editing, sound and exports.\n\nPlease make sure you have it: open Settings and choose **Check for updates**. It installs when you quit. Thank you for using OpenRoll!",
+      "level": "toast",
+      "buttons": [{ "label": "See what we fixed", "url": "https://github.com/noah-thing/openroll/releases/tag/v0.2.3" }],
+      "platforms": ["darwin", "win32"],
+      "minVersion": "0.2.2",
+      "maxVersion": "0.2.2",
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "maintenance-0-2-3-mac-older",
+      "date": "2026-12-30",
+      "title": "OpenRoll 0.2.3 is out",
+      "body": "Hi! We've been doing some maintenance. This version has more than 50 fixes for editing, sound and exports.\n\nPlease make sure you have it: choose **Check for updates** in the OpenRoll menu. It installs when you quit. Thank you for using OpenRoll!",
+      "level": "toast",
+      "buttons": [{ "label": "See what we fixed", "url": "https://github.com/noah-thing/openroll/releases/tag/v0.2.3" }],
+      "platforms": ["darwin"],
+      "maxVersion": "0.2.1",
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "maintenance-0-2-3-linux",
+      "date": "2026-12-30",
+      "title": "OpenRoll 0.2.3 is out",
+      "body": "Hi! We've been doing some maintenance. This version has more than 50 fixes for editing, sound and exports.\n\nPlease make sure you have it. The AppImage updates when you quit. If you installed the .deb, download the new one. Thank you for using OpenRoll!",
+      "level": "toast",
+      "buttons": [{ "label": "Get 0.2.3", "url": "https://github.com/noah-thing/openroll/releases/tag/v0.2.3" }],
+      "platforms": ["linux"],
+      "maxVersion": "0.2.2",
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "maintenance-0-2-3-windows-older",
+      "date": "2026-12-30",
+      "title": "OpenRoll 0.2.3 is out",
+      "body": "Hi! We've been doing some maintenance. This version has more than 50 fixes for editing, sound and exports.\n\nYour version can't install updates by itself on Windows, so please download this one. After that, updates arrive on their own. Thank you for using OpenRoll!",
       "level": "toast",
       "buttons": [
-        { "label": "Download", "url": "https://github.com/noah-thing/openroll/releases/download/v0.2.2/OpenRoll-0.2.2-win-x64-installer.exe" },
+        { "label": "Download", "url": "https://github.com/noah-thing/openroll/releases/download/v0.2.3/OpenRoll-0.2.3-win-x64-installer.exe" },
         { "label": "Other files", "url": "https://github.com/noah-thing/openroll/releases/latest" }
       ],
       "platforms": ["win32"],
       "maxVersion": "0.2.1",
       "expires": "2027-03-01"
-    },
-    {
-      "id": "update-0-2-2-mac",
-      "date": "2026-12-18",
-      "title": "OpenRoll 0.2.2 is out",
-      "body": "Settings has a gear button at the top of the window now, and this version fixes a round of bugs.\n\nWith automatic updates on, it installs when you quit. Until then, Cmd and , opens Settings.",
-      "level": "toast",
-      "buttons": [{ "label": "Get 0.2.2", "url": "https://github.com/noah-thing/openroll/releases/latest" }],
-      "platforms": ["darwin"],
-      "maxVersion": "0.2.1",
-      "expires": "2027-02-01"
-    },
-    {
-      "id": "update-0-2-2-linux",
-      "date": "2026-12-18",
-      "title": "OpenRoll 0.2.2 is out",
-      "body": "Settings has a gear button at the top of the window now, and this version fixes a round of bugs.\n\nThe AppImage updates when you quit. If you installed the .deb, download the new one. Until then, Ctrl and , opens Settings.",
-      "level": "toast",
-      "buttons": [{ "label": "Get 0.2.2", "url": "https://github.com/noah-thing/openroll/releases/latest" }],
-      "platforms": ["linux"],
-      "maxVersion": "0.2.1",
-      "expires": "2027-02-01"
     }
   ]
 }
