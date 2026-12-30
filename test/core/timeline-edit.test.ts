@@ -173,7 +173,7 @@ describe("freeze frame", () => {
     const { p, ids } = withClips(10);
     const rev = reverseItems(p, ids);
     const out = freezeFrame(rev, ids[0], 4 * S, { id: "f" });
-    expect((mainTrack(out).items[1] as MediaItem).in).toBe(6 * S);
+    expect((mainTrack(out).items[1] as MediaItem).in).toBe(6 * S - 1);
   });
 
   it("shifts later clips on an overlay lane", () => {

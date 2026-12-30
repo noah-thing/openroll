@@ -283,7 +283,7 @@ describe("setting a curve", () => {
     const { p, id } = clip(keys, { in: 1 * S, duration: 6 * S, reversed: true });
     const it = get(p, id);
     const m = p.media.a.duration;
-    expect(sourceTime(it, it.start, m)).toBe(it.in + sourceSpan(it));
+    expect(sourceTime(it, it.start, m)).toBe(it.in + sourceSpan(it) - 1);
     expect(sourceTime(it, itemEnd(it), m)).toBe(it.in);
     const early = sourceTime(it, it.start + 0.1 * S, m);
     const late = sourceTime(it, itemEnd(it) - 0.1 * S, m);

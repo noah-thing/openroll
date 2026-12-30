@@ -261,3 +261,10 @@ describe("same", () => {
     expect(same(null as unknown as Item, {} as Item)).toBe(false);
   });
 });
+
+it("a freeze frame of a reversed clip holds the frame that was on screen", () => {
+  const p = make([ref("a")], [{ op: "add_clip", media: "a", as: "a" }, { op: "set", id: "$a", props: { reversed: true } }]);
+  const before = visual(p, 3 * S);
+  const after = visual(freezeFrame(p, main(p)[0].id, 3 * S), 3.5 * S);
+  expect(before.kind === "media" && after.kind === "media" && after.sourceTime === before.sourceTime).toBe(true);
+});

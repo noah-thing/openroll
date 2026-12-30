@@ -460,10 +460,11 @@ export function frameCount(duration: Micros, fps: number): number {
 export function sourceTime(item: MediaItem, t: Micros, mediaDuration: Micros): Micros {
   const local = Math.max(0, Math.min(item.duration, t - item.start));
   if (item.freeze) return item.in;
-  const offset = playedOffset(item, local);
+  const offset = Math.round(playedOffset(item, local));
   if (item.reversed) {
-    const span = item.ramp ? item.ramp.span : item.duration * item.speed;
-    return Math.max(0, Math.min(mediaDuration, item.in + span - offset));
+    const span = item.ramp ? item.ramp.span : Math.round(item.duration * item.speed);
+    // The end of a span is the first moment after it, so reverse playback starts just inside.
+    return Math.max(item.in, Math.min(mediaDuration, item.in + span - 1 - offset));
   }
   return Math.max(0, Math.min(mediaDuration, item.in + offset));
 }
