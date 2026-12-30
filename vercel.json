@@ -4,7 +4,7 @@
   "installCommand": "true",
   "buildCommand": "rm -rf _site && mkdir _site && cp -R site/. _site/ && cp install.sh _site/install && cp install.ps1 _site/install.ps1",
   "outputDirectory": "_site",
-  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- site install.sh install.ps1 vercel.json 2>/dev/null; test $? -eq 0",
+  "ignoreCommand": "test -n \"$VERCEL_GIT_PREVIOUS_SHA\" && git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- site install.sh install.ps1 vercel.json",
   "headers": [
     {
       "source": "/install",
