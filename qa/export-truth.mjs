@@ -20,9 +20,9 @@ function makeMedia() {
   ff("-f", "lavfi", "-i", "color=c=red:s=640x360", "-frames:v", "1", join(M, "red.png"));
 }
 
-/** Average colour of each frame. */
+/** The colour in the middle of each frame. Shrinking the picture to one pixel would be less exact: ffmpeg for Intel shifts colours when it scales. */
 function frames(file) {
-  const raw = ff("-i", file, "-vf", "scale=1:1:flags=area,format=rgb24", "-fps_mode", "passthrough", "-f", "rawvideo", "-");
+  const raw = ff("-i", file, "-vf", "format=rgb24,crop=1:1:iw/2:ih/2", "-fps_mode", "passthrough", "-f", "rawvideo", "-");
   return Array.from({ length: raw.length / 3 }, (_, i) => [...raw.subarray(i * 3, i * 3 + 3)]);
 }
 

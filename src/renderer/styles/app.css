@@ -343,9 +343,11 @@ input, textarea { font: inherit; color: inherit; user-select: text; }
 /* ---------- toasts and modals */
 .toasts { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; z-index: 30; pointer-events: none; }
 .toast {
-  pointer-events: auto; background: #2a2a2e; color: var(--ink); border: 1px solid var(--line-strong); font-size: 12.5px; padding: 7px 8px 7px 13px; border-radius: 8px;
+  background: #2a2a2e; color: var(--ink); border: 1px solid var(--line-strong); font-size: 12.5px; padding: 7px 8px 7px 13px; border-radius: 8px;
   display: flex; gap: 14px; align-items: center; box-shadow: var(--shadow-pop); animation: toast-in 0.4s var(--ease-spring);
 }
+/* A message covers the timeline for a few seconds, so everything but its buttons lets the pointer through. */
+.toast button { pointer-events: auto; }
 .toast-error { background: var(--danger); color: #fff; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(14px) scale(0.96); } }
 .toast-undo { appearance: none; border: 0; background: var(--pane-3); color: inherit; border-radius: var(--radius); padding: 3px 8px; cursor: pointer; font-weight: 600; }

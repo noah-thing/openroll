@@ -109,6 +109,11 @@ export default async function ({ app, page, shot }) {
   await page.keyboard.press("Backspace");
   const undo = page.locator(".toast").getByRole("button", { name: /Undo/ });
   check("deleting offers undo", (await undo.count()) === 1);
+  const under = await page.evaluate(() => {
+    const r = document.querySelector(".toast span").getBoundingClientRect();
+    return !document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest(".toast");
+  });
+  check("a message does not block what is under it", under);
   await page.locator(".ratio button", { hasText: "9:16" }).click();
   await settle();
   check("the offer goes once something else was done", (await undo.count()) === 0);
