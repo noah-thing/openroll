@@ -35,8 +35,12 @@ describe("agentPathProblem", () => {
   it("sees through other Windows spellings of the same folders", () => {
     expect(win("C:\\Windows.\\a.png", "write")).toMatch(/system/);
     expect(win("C:\\Users\\Sam\\AppData. .\\a.png", "write")).toMatch(/AppData/);
-    expect(win("C:\\PROGRA~1\\a.png", "write")).toMatch(/full folder names/);
-    expect(win("D:\\Edits\\cut~2.mp4", "write")).toBeNull();
+  });
+
+  it("writes into the Windows temp folder, and nowhere else in AppData", () => {
+    expect(win("C:\\Users\\Sam\\AppData\\Local\\Temp\\claude\\a.mp4", "write")).toBeNull();
+    expect(win("C:\\Users\\Sam\\AppData\\Local\\Temp\\..\\Programs\\a.mp4", "write")).toMatch(/AppData/);
+    expect(win("C:\\Users\\Sam\\AppData\\Roaming\\a.mp4", "write")).toMatch(/AppData/);
   });
 
   it("still reads from places it will not write", () => {

@@ -61,19 +61,18 @@ const SYSTEM_DIRS: Record<string, string[]> = {
  * Why an AI tool may not use this path, or null when it may. Tools name files themselves, so:
  * no network shares (opening one sends the person's Windows credentials to that server), no
  * hidden folders in the home directory (.ssh, .aws, .config), and for writing also no app
- * bundles, system folders or the per user Library and AppData folders.
+ * bundles, system folders or the per user Library and AppData folders, apart from the temp folder in there.
  */
 export function agentPathProblem(path: string, platform: string, home: string, access: "read" | "write"): string | null {
   if (path.includes("\0")) return "The path is not valid.";
   if (platform === "win32" && /^[\\/]{2}/.test(path)) return "Network paths are not allowed for AI tools. Copy the file to a local folder first.";
   const key = pathKey(path, platform);
   const parts = key.split("/").filter(Boolean);
-  // C:\PROGRA~1 is Program Files; the checks below only know the long names.
-  if (platform === "win32" && parts.slice(0, -1).some(part => /^[^.]{1,8}~\d+(\.\w{0,3})?$/.test(part))) return "Give the full folder names, without short forms like PROGRA~1.";
   if (isInside(path, home, platform)) {
     const below = key.slice(pathKey(home, platform).length).split("/").filter(Boolean);
     if (below[0]?.startsWith(".")) return "AI tools cannot use hidden folders in the home directory.";
-    if (access === "write" && (below[0] === "library" || below[0] === "appdata")) return "AI tools cannot write into the Library or AppData folder.";
+    const temp = platform === "win32" && below.slice(0, 3).join("/") === "appdata/local/temp" && below.length > 3;
+    if (access === "write" && !temp && (below[0] === "library" || below[0] === "appdata")) return "AI tools cannot write into the Library or AppData folder.";
   }
   if (access === "write") {
     if (parts.some(part => part.endsWith(".app"))) return "AI tools cannot write inside an application bundle.";

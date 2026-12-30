@@ -10,6 +10,7 @@ import type { CacheInfo, FileInfo, RecentProject, SaveResult, SystemInfo } from 
 import { agentPathProblem, isInside, networkHost, safeFileName, samePath } from "../shared/paths";
 import { renameBusy } from "./fs-retry";
 import { launcherPath } from "./launch-target";
+import { longPath } from "./long-path";
 import { OutputWriters, withExtension } from "./output-writers";
 import { Journal } from "./journal";
 import { NamedVersions } from "./versions";
@@ -346,6 +347,7 @@ function registerIpc(): void {
       path = join(app.getPath("videos"), ok.test(name) ? name : `${name}.mp4`);
     }
     if (!isAbsolute(path) || !ok.test(path)) throw new Error("Give an absolute file path ending in a video, audio, image or subtitle extension.");
+    path = await longPath(path);
     const problem = agentPathProblem(path, process.platform, app.getPath("home"), "write");
     if (problem) throw new Error(problem);
     if (isSource(path)) throw new Error(`${path} is footage that was imported. Exporting over it would destroy the original, so pick another name.`);
@@ -356,8 +358,9 @@ function registerIpc(): void {
   ipcMain.handle("agent:allow", async (_e, paths: unknown) => {
     if (!Array.isArray(paths)) return [];
     const out: FileInfo[] = [];
-    for (const p of paths) {
-      if (typeof p !== "string" || !isAbsolute(p) || !isMediaFile(p)) continue;
+    for (const given of paths) {
+      if (typeof given !== "string" || !isAbsolute(given) || !isMediaFile(given)) continue;
+      const p = await longPath(given);
       if (agentPathProblem(p, process.platform, app.getPath("home"), "read")) continue;
       const i = await info(p);
       if (i) {
