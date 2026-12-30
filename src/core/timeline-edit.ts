@@ -26,6 +26,7 @@ import {
 } from "./edit";
 import {
   SECOND,
+  findEditable,
   findItem,
   itemEnd,
   newId,
@@ -39,6 +40,7 @@ import {
   type Track,
   type TrackKind,
 } from "./project";
+import { readAt, writeBase } from "./look/animated";
 import { edgeSpeed, syncSpeed } from "./speed";
 
 /** Items that end after `t`, optionally on one track: "select forward from the playhead". */
@@ -122,11 +124,22 @@ export function pasteItems(p: Project, clip: Clip, t: Micros, opts: { trackId?: 
     const main = chosen(packedRun[0].e)!;
     next = insertItems(next, packedRun.map(f => f.item), { trackId: main.id, index: indexAtTime(main, t) });
   }
-  for (const f of fresh) if (!packedRun.includes(f)) next = insertItems(next, [f.item], { trackId: chosen(f.e)?.id });
+  for (const f of fresh) {
+    if (packedRun.includes(f)) continue;
+    const lane = chosen(f.e);
+    if (lane || f.e.packed) next = insertItems(next, [f.item], { trackId: lane?.id });
+    else {
+      // Its lane is gone, as after cutting the only clip on it. The main sequence is no place for an overlay.
+      next = draft(next);
+      const free = freeTrack(next, f.e.kind, f.item.start, itemEnd(f.item));
+      free.items.push(f.item);
+      sortTrack(free);
+    }
+  }
   return { project: next, ids: fresh.map(f => f.item.id) };
 }
 
-const MEDIA_LOOK = ["blend", "adjust", "filter", "effects", "crop", "mask", "chroma", "cutout", "stabilize", "enhance", "slowMotion", "motionBlur", "audio"] as const;
+const MEDIA_LOOK = ["blend", "adjust", "filter", "effects", "crop", "mask", "chroma", "curves", "hsl", "fill", "cutout", "stabilize", "enhance", "slowMotion", "motionBlur", "audio"] as const;
 
 /**
  * Copy the look of `source` onto other items: transform, colour, effects, masks and
@@ -134,7 +147,7 @@ const MEDIA_LOOK = ["blend", "adjust", "filter", "effects", "crop", "mask", "chr
  * except that speed changes length.
  */
 export function pasteStyle(p: Project, source: Item, ids: string[]): Project {
-  const targets = ids.filter(id => id !== source.id && findItem(p, id));
+  const targets = ids.filter(id => id !== source.id && findEditable(p, id));
   if (!targets.length) return p;
   let next = draft(p);
   let changed = false;
@@ -241,6 +254,10 @@ export function freezeFrame(p: Project, id: string, t: Micros, opts: FreezeOptio
   delete freeze.reversed;
   delete freeze.ramp;
   delete freeze.transitionIn;
+  delete freeze.animationIn;
+  delete freeze.animationOut;
+  // The still holds the framing and look the clip had at that moment.
+  for (const path of Object.keys(orig.keyframes ?? {})) writeBase(freeze, path, readAt(orig, path, at - orig.start));
   delete freeze.keyframes;
   if (isMagnetic(track)) {
     track.items.sort((a, b) => a.start - b.start);
@@ -253,6 +270,29 @@ export function freezeFrame(p: Project, id: string, t: Micros, opts: FreezeOptio
     sortTrack(track);
   }
   pruneTransitions(next);
+  return next;
+}
+
+/** Hold a clip on its first frame, or let it play again for as long as its footage lasts. */
+export function setFreeze(p: Project, id: string, on: boolean): Project {
+  const found = findEditable(p, id);
+  if (!found || found.item.type !== "media" || !!found.item.freeze === on) return p;
+  const next = draft(p);
+  const { track, item } = findItem(next, id)! as { track: Track; item: MediaItem };
+  if (on) {
+    item.freeze = true;
+    // A still plays no footage, so a curve would have nothing to shape.
+    delete item.ramp;
+  } else {
+    delete item.freeze;
+    const media = next.media[item.mediaId];
+    if (media && media.kind !== "image") {
+      item.in = Math.max(0, Math.min(item.in, media.duration - Math.round(MIN_ITEM * item.speed)));
+      item.duration = Math.max(MIN_ITEM, Math.min(item.duration, Math.floor((media.duration - item.in) / item.speed)));
+    }
+    packMain(track);
+    pruneTransitions(next);
+  }
   return next;
 }
 
@@ -276,7 +316,7 @@ export function replaceMedia(p: Project, id: string, ref: MediaRef): Project {
     // A curve that needs more footage than the new file has is dropped; the clip keeps its average speed.
     if (item.ramp && item.in + item.ramp.span > ref.duration) delete item.ramp;
     item.speed = Math.max(0.1, Math.min(item.speed, ref.duration / MIN_ITEM));
-    item.in =Math.min(item.in, Math.max(0, ref.duration - MIN_ITEM));
+    item.in = Math.min(item.in, Math.max(0, ref.duration - MIN_ITEM));
     item.duration = Math.max(MIN_ITEM, Math.min(item.duration, Math.floor((ref.duration - item.in) / item.speed)));
     // A short file at a fast speed cannot fill the minimum length from where the old in point was.
     item.in = Math.max(0, Math.min(item.in, ref.duration - sourceSpan(item)));
@@ -287,10 +327,11 @@ export function replaceMedia(p: Project, id: string, ref: MediaRef): Project {
   return next;
 }
 
+/** Colour clips take no label: their `color` is the picture itself. */
 export function setItemColor(p: Project, ids: string[], color: string | null): Project {
   const hit = ids.filter(id => {
-    const f = findItem(p, id);
-    return f && f.item.color !== (color ?? undefined);
+    const f = findEditable(p, id);
+    return f && f.item.type !== "color" && f.item.color !== (color ?? undefined);
   });
   if (!hit.length) return p;
   const next = draft(p);
@@ -429,19 +470,22 @@ export function rippleTrim(p: Project, id: string, edge: Edge, delta: Micros): P
   const held = structuredClone(found.track.items.filter(i => i.id !== id && i.start >= oldEnd - 1));
   const heldIds = new Set(held.map(i => i.id));
 
-  // Trim with the later items out of the way so growing is never stopped by a neighbour.
+  // Trim with the clip alone on its track so growing is never stopped by a neighbour or by time zero.
   const bare = structuredClone(p);
   const bareTrack = bare.tracks.find(t => t.id === trackId)!;
-  bareTrack.items = bareTrack.items.filter(i => !heldIds.has(i.id));
+  const earlier = bareTrack.items.filter(i => i.id !== id && !heldIds.has(i.id));
+  bareTrack.items = bareTrack.items.filter(i => i.id === id);
+  if (edge === "start") bareTrack.items[0].start += Math.abs(Math.round(delta));
   const trimmed = trim(bare, id, edge, delta);
   if (trimmed === bare) return p;
   const tr = trimmed.tracks.find(t => t.id === trackId)!;
   const item = tr.items.find(i => i.id === id)!;
   const change = item.duration - found.item.duration;
   if (change === 0) return p;
-  if (edge === "start") item.start = oldStart;
+  item.start = oldStart;
+  if (found.item.transitionIn) item.transitionIn = structuredClone(found.item.transitionIn);
   for (const h of held) h.start += change;
-  tr.items.push(...held);
+  tr.items.push(...earlier, ...held);
   sortTrack(tr);
   pruneTransitions(trimmed);
   return trimmed;
@@ -463,7 +507,9 @@ export function rollTrim(p: Project, leftId: string, rightId: string, delta: Mic
   let next = d > 0 ? trim(p, rightId, "start", d) : trim(p, leftId, "end", d);
   next = d > 0 ? trim(next, leftId, "end", d) : trim(next, rightId, "start", d);
   if (next === p) return p;
-  delete findItem(next, rightId)!.item.transitionIn;
+  // The first trim opened a gap for a moment, which drops the transition on this cut.
+  if (r.item.transitionIn) findItem(next, rightId)!.item.transitionIn = structuredClone(r.item.transitionIn);
+  pruneTransitions(next);
   return next;
 }
 

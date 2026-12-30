@@ -438,10 +438,22 @@ export function findItem(p: Project, id: string): { track: Track; item: Item; in
   return null;
 }
 
+/** Like findItem, but null on a locked track: edits to a clip start here. */
+export function findEditable(p: Project, id: string): ReturnType<typeof findItem> {
+  const found = findItem(p, id);
+  return found?.track.locked ? null : found;
+}
+
 export function mainTrack(p: Project): Track {
   const t = p.tracks.find(t => t.main);
   if (!t) throw new Error("project has no main track");
   return t;
+}
+
+/** Frames needed to show `duration` at a frame rate. A clip's length is rounded to whole microseconds, and that must not add an empty frame. */
+export function frameCount(duration: Micros, fps: number): number {
+  const n = Math.max(1, Math.ceil((duration / 1e6) * fps));
+  return n > 1 && Math.round(((n - 1) / fps) * 1e6) >= duration ? n - 1 : n;
 }
 
 /** Source time shown by a media item at a timeline time, honouring speed and reverse. */

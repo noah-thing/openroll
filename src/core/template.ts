@@ -4,11 +4,12 @@
 // and anything unknown is left out. Nothing here can name a file, a path or a project media id.
 
 import { TRANSITIONS } from "../engine/shaders";
+import { isEase } from "./easing";
 import { safeFont } from "./fonts";
 import { LAYOUTS, type Layout } from "./layouts";
 import { EFFECTS } from "./look/effects";
 import { FILTERS } from "./look/filters";
-import type { BlendMode, Easing, Fill, KeyframeMap, Mask, Micros, ShapeKind, ShapeStyle, TextStyle, Transform, TrackKind, Transition } from "./project";
+import type { BlendMode, Ease, Fill, KeyframeMap, Mask, Micros, ShapeKind, ShapeStyle, TextStyle, Transform, TrackKind, Transition } from "./project";
 import { ANIMATION_KINDS } from "./scene";
 import { STICKERS } from "./stickers";
 
@@ -138,7 +139,6 @@ const RGBA = /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d{
 const KEY_PATH = /^(transform\.(x|y|scale|rotation|opacity)|filter\.amount|adjust\.[a-z]{3,12})$/;
 const ADJUST_KEYS = ["exposure", "contrast", "saturation", "temperature", "tint", "highlights", "shadows", "vignette", "fade", "sharpen", "grain"];
 const BLENDS: BlendMode[] = ["normal", "screen", "multiply", "overlay", "add", "lighten", "darken"];
-const EASINGS: Easing[] = ["linear", "ease", "easeIn", "easeOut", "hold"];
 const TRACK_KINDS: TrackKind[] = ["video", "audio", "text"];
 const SHAPE_KINDS: ShapeKind[] = ["rect", "ellipse", "line", "sticker"];
 const MASK_SHAPES: Mask["shape"][] = ["rect", "ellipse", "linear", "mirror"];
@@ -372,8 +372,8 @@ function readKeyframes(raw: unknown, duration: Micros, onSlot: boolean): Keyfram
     if (!Array.isArray(list)) continue;
     const keys = list
       .slice(0, TEMPLATE_LIMITS.keysPerPath)
-      .map(k => (isObj(k) ? { t: whole(k.t, 0, duration), v: number(k.v, -100000, 100000), ease: oneOf(k.ease, EASINGS) ?? "ease" } : null))
-      .filter((k): k is { t: number; v: number; ease: Easing } => !!k && k.t !== undefined && k.v !== undefined)
+      .map(k => (isObj(k) ? { t: whole(k.t, 0, duration), v: number(k.v, -100000, 100000), ease: isEase(k.ease) ? k.ease : "ease" } : null))
+      .filter((k): k is { t: number; v: number; ease: Ease } => !!k && k.t !== undefined && k.v !== undefined)
       .sort((a, b) => a.t - b.t)
       .filter((k, i, all) => i === 0 || k.t !== all[i - 1].t);
     if (keys.length) out[path] = keys;

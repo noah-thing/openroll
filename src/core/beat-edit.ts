@@ -2,8 +2,8 @@
 // The planning is pure; applying it swaps the chosen clips for the new pieces.
 
 import { deleteItems, insertItems, MIN_ITEM } from "./edit";
-import { localAtPlayed } from "./speed";
-import { findItem, itemEnd, newId, sourceSpan, type MediaItem, type Micros, type Project } from "./project";
+import { localAtPlayed, MIN_SPEED } from "./speed";
+import { findEditable, findItem, itemEnd, newId, sourceSpan, type MediaItem, type Micros, type Project } from "./project";
 
 export type Density = 1 | 2 | 4;
 
@@ -24,8 +24,6 @@ export interface Piece {
   speed: number;
 }
 
-/** The slowest a piece may run to fill its beat when the source is too short. */
-const MIN_SPEED = 0.5;
 /** A first piece shorter than this is folded into the next one. */
 const MIN_FIRST: Micros = 300_000;
 
@@ -92,7 +90,7 @@ export function cutToBeat(p: Project, clipIds: string[], musicId: string, densit
   const media = p.media[music.item.mediaId];
   const beats = media?.beats ?? [];
   const clips = clipIds
-    .map(id => findItem(p, id))
+    .map(id => findEditable(p, id))
     .filter((f): f is NonNullable<typeof f> => !!f && f.item.type === "media" && f.item.id !== musicId && p.media[f.item.mediaId]?.kind !== "audio")
     .sort((a, b) => a.item.start - b.item.start);
   if (!clips.length || !beats.length) return { project: p, pieces: 0 };
@@ -126,5 +124,7 @@ export function cutToBeat(p: Project, clipIds: string[], musicId: string, densit
   const trackId = clips[0].track.id;
   const index = clips[0].index;
   const removed = deleteItems(p, clips.map(c => c.item.id));
-  return { project: insertItems(removed, items, { trackId, index }), pieces: items.length };
+  // An overlay lane goes away with its last clip, and its position means nothing on another track.
+  const at = removed.tracks.some(t => t.id === trackId) ? { trackId, index } : {};
+  return { project: insertItems(removed, items, at), pieces: items.length };
 }

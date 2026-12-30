@@ -1,12 +1,12 @@
 // Project edits for the look: filters, effect stacks, imported LUTs. Pure, like core/edit.
 
-import { findItem, newId, type Effect, type MediaItem, type Project } from "../project";
+import { findEditable, findItem, newId, type Effect, type MediaItem, type Project } from "../project";
 import { newEffect } from "./effects";
 import { LUT_PREFIX } from "./filters";
 import { lutToBase64, type Lut } from "./lut";
 
 function withMedia(p: Project, id: string, change: (item: MediaItem) => void): Project {
-  if (!findItem(p, id) || findItem(p, id)!.item.type !== "media") return p;
+  if (findEditable(p, id)?.item.type !== "media") return p;
   const next = structuredClone(p);
   change(findItem(next, id)!.item as MediaItem);
   return next;

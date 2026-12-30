@@ -61,6 +61,8 @@ export function buildShort(req: ShortRequest): Project {
   const media = source.media[clip.mediaId];
   const base = createProject(req.name ?? `${source.name}, short`, { width: SHORT_WIDTH, height: SHORT_HEIGHT, fps: source.settings.fps, sampleRate: source.settings.sampleRate, background: "#000000" });
   base.media[media.id] = media;
+  const lut = clip.filter && source.luts?.[clip.filter.id];
+  if (lut) base.luts = { [clip.filter!.id]: lut };
 
   const start = Math.max(clip.start, from);
   const stop = Math.min(clip.start + clip.duration, to);
@@ -89,7 +91,7 @@ export function buildShort(req: ShortRequest): Project {
     const template = templateFor(req.captions ?? DEFAULT_CHOICE, project);
     // Above the lower strip that phone apps cover with their own caption.
     template.y = Math.round(0.14 * project.settings.height);
-    project = placeCaptions(project, captionsFromWords(inside, template));
+    project = placeCaptions(project, captionsFromWords(inside, template, { until: item.duration }));
   }
   return project;
 }

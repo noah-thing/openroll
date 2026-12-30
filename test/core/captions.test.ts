@@ -59,6 +59,13 @@ describe("chunkWords", () => {
 });
 
 describe("captionsFromWords", () => {
+  it("stops with the clip that was spoken in", () => {
+    const words = speak("the very last words", 5);
+    const until = words.at(-1)!.end + 100_000;
+    const [c] = captionsFromWords(words, template, { until });
+    expect(c.start + c.duration).toBe(until);
+  });
+
   it("makes items whose words are relative to the item", () => {
     const items = captionsFromWords(speak("hello there friend", 5), template);
     expect(items).toHaveLength(1);

@@ -5,7 +5,7 @@
 
 import { sample } from "./animate";
 import { sliceEase } from "./easing";
-import { edgeSpeed, normalizeKeys, rampDuration, reshapeRamp, syncSpeed } from "./speed";
+import { edgeSpeed, localAtPlayed, normalizeKeys, playedOffset, rampDuration, reshapeRamp, syncSpeed } from "./speed";
 import {
   type Item,
   type MediaItem,
@@ -16,6 +16,7 @@ import {
   type Track,
   type TrackKind,
   IDENTITY,
+  findEditable,
   findItem,
   itemEnd,
   newId,
@@ -76,7 +77,7 @@ export function trackKindFor(item: Item, p: Project): TrackKind {
  */
 export function freeTrack(p: Project, kind: TrackKind, start: Micros, end: Micros, preferId?: string, ignore?: string): Track {
   const preferred = p.tracks.find(t => t.id === preferId);
-  if (preferred && preferred.kind === kind && !isMagnetic(preferred) && !overlaps(preferred, start, end, ignore)) return preferred;
+  if (preferred && !preferred.locked && preferred.kind === kind && !isMagnetic(preferred) && !overlaps(preferred, start, end, ignore)) return preferred;
   const candidates = p.tracks.filter(t => t.kind === kind && !isMagnetic(t) && !t.locked);
   for (const t of candidates) if (!overlaps(t, start, end, ignore)) return t;
   const track: Track = { id: newId("t"), kind, name: nameForNewTrack(p, kind), items: [] };
@@ -126,12 +127,13 @@ export interface InsertOptions {
 
 /**
  * Put new items on the timeline. Video and images go to the main track when no track
- * is named; audio goes to the first free audio lane.
+ * is named; audio goes to the first free audio lane. A locked track takes nothing new,
+ * so with the main track locked they land on a lane above it.
  */
 export function insertItems(p: Project, items: Item[], opts: InsertOptions = {}): Project {
   if (!items.length) return p;
   const next = draft(p);
-  const main = next.tracks.find(t => t.main);
+  const main = next.tracks.find(t => t.main && !t.locked);
   for (const item of items) {
     const kind = trackKindFor(item, next);
     const named = opts.trackId ? next.tracks.find(t => t.id === opts.trackId && !t.locked) : undefined;
@@ -180,8 +182,7 @@ export interface MoveTarget {
  * spot is taken.
  */
 export function moveItem(p: Project, id: string, to: MoveTarget): Project {
-  const found = findItem(p, id);
-  if (!found || found.track.locked) return p;
+  if (!findEditable(p, id)) return p;
   const next = draft(p);
   const src = findItem(next, id)!;
   const item = src.item;
@@ -246,6 +247,9 @@ export function split(p: Project, t: Micros, ids?: string[], minPiece: Micros = 
     right.duration = whole - cut;
     item.duration = cut;
     delete right.transitionIn;
+    // The cut is not an entrance or an exit.
+    delete right.animationIn;
+    delete item.animationOut;
     if (item.type === "media" && right.type === "media") {
       // A curve is cut at the same point in both halves, so the footage they show adds up to the original.
       let headSpan = Math.round(cut * item.speed);
@@ -338,7 +342,10 @@ export function rippleDeleteRange(p: Project, from: Micros, to: Micros): Project
   // Cut exactly where asked, then drop a sliver the cut leaves that is too short to keep.
   let next = split(p, from, undefined, 1);
   next = split(next, to, undefined, 1);
-  if (next === p) next = draft(p);
+  if (next === p) {
+    if (!p.tracks.some(t => !t.locked && t.items.some(i => i.start >= from))) return p;
+    next = draft(p);
+  }
   const gap = to - from;
   const alreadyShort = new Set(p.tracks.flatMap(t => t.items.filter(i => i.duration < MIN_ITEM).map(i => i.id)));
   for (const t of next.tracks) {
@@ -361,9 +368,8 @@ export type Edge = "start" | "end";
  * their source. On the main track the following items follow (ripple).
  */
 export function trim(p: Project, id: string, edge: Edge, delta: Micros): Project {
-  const found = findItem(p, id);
   delta = Math.round(delta);
-  if (!found || delta === 0) return p;
+  if (!findEditable(p, id) || delta === 0) return p;
   const next = draft(p);
   const { track, item } = findItem(next, id)!;
   const media = item.type === "media" ? next.media[item.mediaId] : undefined;
@@ -467,7 +473,7 @@ export function resolveOverlap(p: Project, track: Track, item: Item): void {
 
 /** Shallow merge of plain fields onto an item, e.g. { volume: 0.5 } or { transform: {...} }. */
 export function updateItem(p: Project, id: string, patch: Partial<Item>): Project {
-  if (!findItem(p, id)) return p;
+  if (!findEditable(p, id)) return p;
   const next = draft(p);
   const { item } = findItem(next, id)!;
   Object.assign(item, structuredClone(patch));
@@ -477,8 +483,9 @@ export function updateItem(p: Project, id: string, patch: Partial<Item>): Projec
 
 /** Change speed and keep the same source span, so the item gets longer or shorter. */
 export function setSpeed(p: Project, id: string, speed: number): Project {
-  const found = findItem(p, id);
+  const found = findEditable(p, id);
   if (!found || found.item.type !== "media" || found.item.freeze || !Number.isFinite(speed)) return p;
+  const before = found.item;
   const media = p.media[found.item.mediaId];
   const bounded = !!media && media.kind !== "image";
   // A clip is never shorter than MIN_ITEM, so a fast speed on a short file cannot ask for more footage than there is.
@@ -497,6 +504,7 @@ export function setSpeed(p: Project, id: string, speed: number): Project {
       else item.in = Math.max(0, item.in - over);
     }
   }
+  retimeKeyframes(item, before);
   if (isMagnetic(track)) packMain(track);
   else resolveOverlap(next, track, item);
   pruneTransitions(next);
@@ -509,8 +517,8 @@ export function setSpeed(p: Project, id: string, speed: number): Project {
  * stored as a plain speed.
  */
 export function setSpeedRamp(p: Project, id: string, keys: SpeedKey[] | null, preset?: string): Project {
-  const found = findItem(p, id);
-  if (!found || found.item.type !== "media" || found.item.freeze || found.track.locked) return p;
+  const found = findEditable(p, id);
+  if (!found || found.item.type !== "media" || found.item.freeze) return p;
   if (p.media[found.item.mediaId]?.kind === "image") return p;
   const norm = keys && normalizeKeys(keys);
   if (keys && !norm) return p;
@@ -522,10 +530,16 @@ export function setSpeedRamp(p: Project, id: string, keys: SpeedKey[] | null, pr
   item.ramp = { keys: norm, span, ...(preset ? { preset } : {}) };
   item.duration = Math.max(MIN_ITEM, rampDuration(norm, span));
   syncSpeed(item);
+  retimeKeyframes(item, found.item);
   if (isMagnetic(track)) packMain(track);
   else resolveOverlap(next, track, item);
   pruneTransitions(next);
   return next;
+}
+
+/** After a speed change each key stays on the footage it was set on, so a move that follows a person still does. */
+function retimeKeyframes(item: MediaItem, before: MediaItem): void {
+  for (const keys of Object.values(item.keyframes ?? {})) for (const k of keys) k.t = Math.round(localAtPlayed(item, playedOffset(before, k.t)));
 }
 
 export function duplicateItems(p: Project, ids: string[]): Project {
@@ -584,7 +598,7 @@ export function pruneTransitions(p: Project): void {
 }
 
 export function setTransition(p: Project, id: string, kind: string | null, duration: Micros): Project {
-  const found = findItem(p, id);
+  const found = findEditable(p, id);
   if (!found) return p;
   const prev = found.track.items[found.index - 1];
   if (kind && (!prev || itemEnd(prev) !== found.item.start)) return p;

@@ -2,7 +2,7 @@
 // screen. Pure geometry; applying one rewrites the clip's transform and crop.
 
 import { draft } from "./edit";
-import { findItem, itemEnd, type Crop, type MediaItem, type MediaRef, type Project, type Transform } from "./project";
+import { findEditable, findItem, itemEnd, type Crop, type MediaItem, type MediaRef, type Project, type Transform } from "./project";
 import { fitSize } from "./scene";
 
 export type Layout = "full" | "pip-tl" | "pip-tr" | "pip-bl" | "pip-br" | "top" | "bottom" | "left" | "right";
@@ -75,7 +75,7 @@ export function partnerOf(p: Project, id: string): MediaItem | null {
   if (!found || found.item.type !== "media") return null;
   const mid = found.item.start + found.item.duration / 2;
   for (const track of p.tracks) {
-    if (track.id === found.track.id || track.kind !== "video" || track.hidden) continue;
+    if (track.id === found.track.id || track.kind !== "video" || track.hidden || track.locked) continue;
     for (const i of track.items) {
       if (i.type !== "media" || p.media[i.mediaId]?.kind === "audio") continue;
       if (i.start <= mid && itemEnd(i) > mid) return i;
@@ -85,7 +85,7 @@ export function partnerOf(p: Project, id: string): MediaItem | null {
 }
 
 export function applyLayout(p: Project, id: string, layout: Layout): Project {
-  const found = findItem(p, id);
+  const found = findEditable(p, id);
   if (!found || found.item.type !== "media") return p;
   const media = p.media[found.item.mediaId];
   if (!media || media.kind === "audio") return p;

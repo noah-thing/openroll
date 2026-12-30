@@ -95,7 +95,7 @@ function repairSettings(raw: unknown, repairs: string[]): Project["settings"] {
     height: size(s.height, 1080),
     fps,
     sampleRate: num(s.sampleRate) && s.sampleRate >= 8000 && s.sampleRate <= 384_000 ? Math.round(s.sampleRate) : fix(repairs, "sample rate", 48_000),
-    background: typeof s.background === "string" && /^#[0-9a-f]{6}$/i.test(s.background) ? s.background : fix(repairs, "background", "#000000"),
+    background: typeof s.background === "string" && /^(#[0-9a-f]{6}|none)$/i.test(s.background) ? s.background : fix(repairs, "background", "#000000"),
   };
 }
 

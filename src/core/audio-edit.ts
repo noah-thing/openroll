@@ -2,11 +2,11 @@
 
 import { addMedia, draft, freeTrack, insertItems, mediaItem, sortTrack } from "./edit";
 import { localAtPlayed } from "./speed";
-import { findItem, itemEnd, newId, type AudioCleanup, type MediaItem, type MediaRef, type Micros, type Project, type VoiceFx } from "./project";
+import { findEditable, findItem, itemEnd, newId, type AudioCleanup, type MediaItem, type MediaRef, type Micros, type Project, type VoiceFx } from "./project";
 
 /** Merge cleanup settings onto an item, dropping any that are switched off. */
 export function setCleanup(p: Project, id: string, patch: Partial<AudioCleanup>): Project {
-  const found = findItem(p, id);
+  const found = findEditable(p, id);
   if (!found || found.item.type !== "media") return p;
   const next = draft(p);
   const item = findItem(next, id)!.item as MediaItem;
@@ -17,7 +17,7 @@ export function setCleanup(p: Project, id: string, patch: Partial<AudioCleanup>)
 }
 
 export function setVoiceFx(p: Project, id: string, fx: VoiceFx | undefined): Project {
-  const found = findItem(p, id);
+  const found = findEditable(p, id);
   if (!found || found.item.type !== "media" || found.item.voiceFx === fx) return p;
   const next = draft(p);
   (findItem(next, id)!.item as MediaItem).voiceFx = fx;
@@ -36,7 +36,7 @@ export function setAutoBeat(p: Project, on: boolean): Project {
  * quiet, and the new item carries the volume, fades, trim and cleanup the clip had.
  */
 export function detachAudio(p: Project, id: string): Project {
-  const found = findItem(p, id);
+  const found = findEditable(p, id);
   if (!found || found.item.type !== "media") return p;
   const media = p.media[found.item.mediaId];
   if (!media || media.kind !== "video" || !media.hasAudio || found.item.muteAudio || found.item.reversed || found.item.freeze) return p;

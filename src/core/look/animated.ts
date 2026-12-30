@@ -2,7 +2,7 @@
 // scale, an adjust slider and an effect amount the same way, with or without keyframes.
 
 import { sample } from "../animate";
-import { findItem, type Item, type Micros, type Project } from "../project";
+import { findEditable, findItem, type Item, type Micros, type Project } from "../project";
 import { isAnimated, setKey, toggleKey } from "./keyframes";
 
 export const effectPath = (id: string) => `fx:${id}:amount`;
@@ -23,7 +23,7 @@ export function readAt(item: Item, path: string, local: Micros): number {
   return keys?.length ? sample(keys, local) : readBase(item, path);
 }
 
-function writeBase(item: Item, path: string, v: number): void {
+export function writeBase(item: Item, path: string, v: number): void {
   const fx = FX.exec(path);
   if (fx) {
     const e = item.type === "media" ? item.effects?.find(x => x.id === fx[1]) : undefined;
@@ -40,7 +40,7 @@ function writeBase(item: Item, path: string, v: number): void {
 }
 
 function change(p: Project, id: string, fn: (item: Item) => void): Project {
-  if (!findItem(p, id)) return p;
+  if (!findEditable(p, id)) return p;
   const next = structuredClone(p);
   fn(findItem(next, id)!.item);
   return next;

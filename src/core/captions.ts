@@ -82,12 +82,13 @@ export interface CaptionTemplate {
 const LINGER: Micros = 350_000;
 const MIN_CAPTION: Micros = 400_000;
 
-export function captionsFromWords(words: TimedWord[], template: CaptionTemplate, options: Partial<ChunkOptions> = {}): CaptionItem[] {
+/** `until` is where the clip that was spoken in ends: a caption lingering past it would make the video longer. */
+export function captionsFromWords(words: TimedWord[], template: CaptionTemplate, options: Partial<ChunkOptions> & { until?: Micros } = {}): CaptionItem[] {
   const groups = chunkWords(words, options);
   return groups.map((group, gi) => {
     const start = group[0].start;
     const lastEnd = group[group.length - 1].end;
-    const nextStart = groups[gi + 1]?.[0].start ?? Infinity;
+    const nextStart = groups[gi + 1]?.[0].start ?? options.until ?? Infinity;
     const end = Math.max(lastEnd, Math.min(lastEnd + LINGER, nextStart), start + MIN_CAPTION);
     const relative: CaptionWord[] = group.map((w, i) => {
       const next = group[i + 1];
@@ -339,7 +340,7 @@ export function placeCaptions(p: Project, items: CaptionItem[], replaceSpans: { 
 
 /** Give captions one look, keeping their words and timing. Every caption, or just the ones in `only`. */
 export function restyleCaptions(p: Project, template: CaptionTemplate, only?: readonly string[]): Project {
-  const items = allCaptions(p).filter(c => !only || only.includes(c.id));
+  const items = allCaptions({ ...p, tracks: p.tracks.filter(t => !t.locked) }).filter(c => !only || only.includes(c.id));
   if (!items.length) return p;
   const ids = new Set(items.map(i => i.id));
   return {

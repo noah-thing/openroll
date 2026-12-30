@@ -39,11 +39,14 @@ const FILLERS: Record<string, string[]> = {
   sv: ["eh", "ehm", "öh", "ööh", "öhm", "hmm", "hm", "mm", "mmm", "liksom", "ah"],
   de: ["äh", "ähm", "öh", "hmm", "mm"],
   fr: ["euh", "heu", "hmm", "mm"],
-  es: ["eh", "em", "este", "hmm", "mm"],
+  es: ["eh", "em", "hmm", "mm"],
 };
 
+/** For a language without a list. Short sounds like "um" and "er" are ordinary words in some of them. */
+const ANY_LANGUAGE = ["uhm", "uhh", "hmm"];
+
 /** Words that are only fillers when said on their own, set apart by commas or pauses. */
-const ISOLATED: Record<string, string[]> = { en: ["like"] };
+const ISOLATED: Record<string, string[]> = { en: ["like"], es: ["este"] };
 
 const clean = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
@@ -59,7 +62,7 @@ export function isFiller(words: TimedWord[], index: number, language: string): b
   const w = words[index];
   const token = clean(w.text);
   if (!token) return false;
-  if ((FILLERS[language] ?? FILLERS.en).includes(token)) return true;
+  if ((FILLERS[language] ?? ANY_LANGUAGE).includes(token)) return true;
   if (!(ISOLATED[language] ?? []).includes(token)) return false;
   const prev = words[index - 1];
   const next = words[index + 1];

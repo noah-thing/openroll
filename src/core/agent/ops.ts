@@ -31,10 +31,12 @@ import {
 } from "../project";
 import { TRANSITIONS } from "../../engine/shaders";
 import { cutToBeat } from "../beat-edit";
+import { retimeWords } from "../captions";
 import { repairLook, repairStyle } from "../load";
 import { applyLayout, LAYOUTS, type Layout } from "../layouts";
 import { newShape, placeOverlay } from "../shapes";
 import { STICKERS } from "../stickers";
+import { setFreeze } from "../timeline-edit";
 import { applyCaptionStyle, applyTemplate, chooseFills, type SlotFill } from "../template-apply";
 import type { Template } from "../template";
 
@@ -122,11 +124,24 @@ export function applyOps(start: Project, ops: Op[], ctx: OpContext = {}): { proj
     if (!found) throw new Error(`no clip with id ${id}; ids come from get_project or an earlier result`);
     return found.item;
   };
+  /** A clip about to be changed. The edits skip locked tracks quietly, which would read as success here. */
+  const editable = (id: string): Item => {
+    const it = item(id);
+    const { track } = findItem(p, it.id)!;
+    if (track.locked) throw new Error(`clip ${id} is on the locked track ${track.id}; unlock it first with {"op": "track", "id": "${track.id}", "locked": false}`);
+    return it;
+  };
   const trackFor = (track: string | undefined): string | undefined => {
     if (!track || track === "auto") return undefined;
     if (track === "main") return mainTrack(p).id;
     const id = ref(track);
     if (!p.tracks.some(t => t.id === id)) throw new Error(`no track with id ${track}`);
+    return id;
+  };
+  /** The track something new goes on. */
+  const openTrack = (track: string | undefined): string | undefined => {
+    const id = trackFor(track);
+    if (id && p.tracks.find(t => t.id === id)!.locked) throw new Error(`track ${track} is locked; unlock it or leave track out`);
     return id;
   };
 
@@ -144,9 +159,9 @@ export function applyOps(start: Project, ops: Op[], ctx: OpContext = {}): { proj
           if (o.duration !== undefined) it.duration = span(o.duration, "duration");
           if (media.kind !== "image") it.duration = Math.min(it.duration, media.duration - it.in);
           if (it.duration <= 0) throw new Error("in is past the end of the media");
-          const trackId = trackFor(o.track);
+          const trackId = openTrack(o.track);
           const audio = media.kind === "audio";
-          const toMain = !audio && (o.track === undefined || o.track === "main");
+          const toMain = !audio && (o.track === undefined || o.track === "main" || o.track === "auto");
           // Without a time the clip goes after what is on its lane. A main track that is not magnetic does not append on its own.
           if (o.at === undefined) it.start = Math.max(0, ...(p.tracks.find(t => t.id === (toMain ? mainTrack(p).id : trackId))?.items.map(i => i.start + i.duration) ?? []));
           p = insertItems(p, [it], toMain ? { trackId: mainTrack(p).id } : trackId ? { trackId } : {});
@@ -165,7 +180,7 @@ export function applyOps(start: Project, ops: Op[], ctx: OpContext = {}): { proj
             style: textStyle({ text: o.text, font: DEFAULT_FONT, size: 96, weight: 700, color: "#ffffff", align: "center", lineHeight: 1.1, letterSpacing: 0 }, o.style),
             name: o.text.slice(0, 40),
           };
-          const textTrack = trackFor(o.track) ?? p.tracks.find(t => t.kind === "text")?.id;
+          const textTrack = openTrack(o.track) ?? p.tracks.find(t => t.kind === "text")?.id;
           p = insertItems(p, [it], textTrack ? { trackId: textTrack } : {});
           result.id = it.id;
           name(o.as, it.id);
@@ -174,7 +189,7 @@ export function applyOps(start: Project, ops: Op[], ctx: OpContext = {}): { proj
         case "add_color": {
           if (typeof o.color !== "string" || !o.color) throw new Error("color must be a colour such as #ff0000");
           const it: Item = { id: newId("i"), type: "color", color: o.color, start: at(o.at, "at"), duration: span(o.duration, "duration"), transform: { ...IDENTITY } };
-          const trackId = trackFor(o.track);
+          const trackId = openTrack(o.track);
           p = insertItems(p, [it], trackId ? { trackId } : {});
           result.id = it.id;
           name(o.as, it.id);
@@ -182,14 +197,13 @@ export function applyOps(start: Project, ops: Op[], ctx: OpContext = {}): { proj
         }
         case "move": {
           const id = ref(o.id);
-          const current = findItem(p, id)!;
-          item(id);
-          p = moveItem(p, id, { trackId: trackFor(o.track) ?? current.track.id, start: at(o.at, "at") });
+          editable(id);
+          p = moveItem(p, id, { trackId: openTrack(o.track) ?? findItem(p, id)!.track.id, start: at(o.at, "at") });
           result.id = id;
           break;
         }
         case "trim": {
-          const it = item(o.id);
+          const it = editable(o.id);
           const media0 = it.type === "media" ? p.media[it.mediaId] : undefined;
           if (it.type === "media" && it.ramp && !it.freeze && media0) {
             // A speed curve ties length to footage, so the end moves through trim and the in point slides the window.
@@ -208,7 +222,10 @@ export function applyOps(start: Project, ops: Op[], ctx: OpContext = {}): { proj
           }
           if (o.duration !== undefined) patch.duration = span(o.duration, "duration");
           const media = it.type === "media" ? p.media[it.mediaId] : undefined;
-          if (media && media.kind !== "image" && it.type === "media") {
+          if (it.type === "media" && it.freeze) {
+            // A still shows one frame for as long as it likes.
+            if (media && patch.in !== undefined) patch.in = Math.min(patch.in, Math.max(0, media.duration - 1));
+          } else if (media && media.kind !== "image" && it.type === "media") {
             const inPoint = patch.in ?? it.in;
             const room = Math.floor((media.duration - inPoint) / it.speed);
             if (room <= 0) throw new Error("in is past the end of the media");
@@ -231,7 +248,7 @@ export function applyOps(start: Project, ops: Op[], ctx: OpContext = {}): { proj
         }
         case "delete": {
           const ids = o.ids.map(ref);
-          for (const id of ids) item(id);
+          for (const id of ids) editable(id);
           p = deleteItems(p, ids);
           break;
         }
@@ -239,13 +256,13 @@ export function applyOps(start: Project, ops: Op[], ctx: OpContext = {}): { proj
           p = rippleDeleteRange(p, us(o.from, "from"), us(o.to, "to"));
           break;
         case "set": {
-          const it = item(o.id);
+          const it = editable(o.id);
           p = setProps(p, it, o.props ?? {});
           result.id = it.id;
           break;
         }
         case "keyframe": {
-          const it = item(o.id);
+          const it = editable(o.id);
           const local = us(o.at, "at") - it.start;
           if (local < 0 || local > it.duration) throw new Error(`${o.at} s is outside the clip`);
           if (typeof o.prop !== "string" || !/^[A-Za-z][\w.:-]*$/.test(o.prop) || o.prop.includes("__proto__")) throw new Error("prop is a path like transform.scale");
@@ -258,7 +275,7 @@ export function applyOps(start: Project, ops: Op[], ctx: OpContext = {}): { proj
           break;
         }
         case "speed_ramp": {
-          const it = item(o.id);
+          const it = editable(o.id);
           if (it.type !== "media" || it.freeze || p.media[it.mediaId]?.kind === "image") throw new Error("speed curves apply to video and audio clips that play footage");
           if ((o.preset === undefined) === (o.points === undefined)) throw new Error(`give either preset (none or ${SPEED_PRESETS.map(x => x.id).join(", ")}) or points`);
           let keys: SpeedKey[] | null = null;
@@ -274,14 +291,14 @@ export function applyOps(start: Project, ops: Op[], ctx: OpContext = {}): { proj
             keys = rampPoints(o.points);
           }
           const next = setSpeedRamp(p, it.id, keys, preset);
-          if (next === p && keys) throw new Error("the speed curve could not be applied; the clip is locked or does not play footage");
+          if (next === p && keys) throw new Error("the speed curve could not be applied; the clip does not play footage");
           p = next;
           result.id = it.id;
           result.duration = findItem(p, it.id)!.item.duration / S;
           break;
         }
         case "transition": {
-          const it = item(o.id);
+          const it = editable(o.id);
           if (o.kind && !TRANSITIONS.includes(o.kind as never)) throw new Error(`unknown transition ${o.kind}; see the catalog`);
           const next = setTransition(p, it.id, o.kind, us(o.duration ?? 0.5, "duration"));
           if (next === p && o.kind) throw new Error("a transition needs the clip to start exactly where the previous one ends");
@@ -290,14 +307,14 @@ export function applyOps(start: Project, ops: Op[], ctx: OpContext = {}): { proj
           break;
         }
         case "filter": {
-          const it = item(o.id);
+          const it = editable(o.id);
           if (o.filter && !FILTERS.some(f => f.id === o.filter) && !(p as Project & { luts?: Record<string, unknown> }).luts?.[o.filter]) throw new Error(`unknown filter ${o.filter}; see the catalog`);
           p = setFilter(p, it.id, o.filter, o.amount === undefined ? 1 : finite(o.amount, "amount"));
           result.id = it.id;
           break;
         }
         case "effect": {
-          const it = item(o.id);
+          const it = editable(o.id);
           if (!EFFECTS.some(e => e.kind === o.kind && !e.internal)) throw new Error(`unknown effect ${o.kind}; see the catalog`);
           const added = addEffectTo(p, it.id, o.kind);
           if (!added.effect) throw new Error("effects only go on video and image clips");
@@ -362,7 +379,7 @@ export function applyOps(start: Project, ops: Op[], ctx: OpContext = {}): { proj
           break;
         }
         case "layout": {
-          const it = item(o.id);
+          const it = editable(o.id);
           if (it.type !== "media") throw new Error("layouts apply to video and image clips");
           if (!LAYOUTS.some(l => l.id === o.layout)) throw new Error(`layout is one of ${LAYOUTS.map(l => l.id).join(", ")}`);
           // Same as the menu: animated position is cleared, otherwise it would override the layout.
@@ -409,6 +426,7 @@ export function applyOps(start: Project, ops: Op[], ctx: OpContext = {}): { proj
           if (o.every !== undefined && ![1, 2, 4].includes(o.every)) throw new Error("every is 1, 2 or 4");
           const music = item(o.music);
           if (music.type !== "media" || !p.media[music.mediaId]?.beats?.length) throw new Error("the music needs beats; call analyze_media on it first");
+          for (const id of o.clips) editable(id);
           const r = cutToBeat(p, o.clips.map(ref), music.id, o.every ?? 2, o.muteClips ?? true);
           if (!r.pieces) throw new Error("nothing to cut; pass video clips and a music clip with beats");
           p = r.project;
@@ -490,7 +508,9 @@ function setProps(p: Project, it: Item, props: Record<string, unknown>): Project
       }
     } else if (key === "text" || key === "style") {
       if (it.type !== "text" && it.type !== "caption") throw new Error(`${key} only applies to text`);
-      patch.style = textStyle(it.style, key === "text" ? { text: String(value) } : value);
+      patch.style = textStyle((patch.style as TextStyle | undefined) ?? it.style, key === "text" ? { text: String(value) } : value);
+      // A caption shows its timed words, so new text has to reach them too.
+      if (key === "text" && it.type === "caption") patch.words = retimeWords(it.words, String(value), it.duration);
     } else if (PLAIN_PROPS.has(key)) {
       if (value !== null && !plainValueOk(key, value)) throw new Error(`${key} does not accept ${JSON.stringify(value)?.slice(0, 60)}; see the catalog for its fields`);
       patch[key] = value === null ? undefined : value;
@@ -499,9 +519,9 @@ function setProps(p: Project, it: Item, props: Record<string, unknown>): Project
     }
   }
   if (transformTouched) patch.transform = transform;
-  // A frozen clip plays no footage, so a curve would have nothing to shape.
-  if (patch.freeze === true) patch.ramp = undefined;
-  let next = Object.keys(patch).length ? updateItem(p, it.id, patch as Partial<Item>) : p;
+  const { freeze, ...rest } = patch;
+  let next = Object.keys(rest).length ? updateItem(p, it.id, rest as Partial<Item>) : p;
+  if ("freeze" in patch) next = setFreeze(next, it.id, freeze === true);
   if (speed !== undefined) {
     if (it.type !== "media") throw new Error("speed only applies to media clips");
     next = setSpeed(next, it.id, speed);

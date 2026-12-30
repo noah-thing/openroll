@@ -104,7 +104,8 @@ function sourceAt(item: MediaItem, media: MediaRef, local: Micros, overrun: bool
   const l = overrun ? local : Math.max(0, Math.min(item.duration - 1, local));
   const offset = Math.round(playedOffset(item, l));
   const span = item.ramp ? item.ramp.span : Math.round(item.duration * item.speed);
-  const s = item.reversed ? item.in + span - offset : item.in + offset;
+  // The end of a span is the first moment after it, so reverse playback starts just inside.
+  const s = item.reversed ? item.in + span - 1 - offset : item.in + offset;
   return Math.max(0, Math.min(media.duration - 1, s));
 }
 

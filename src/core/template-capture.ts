@@ -1,9 +1,10 @@
 // Turning part of a project into a template. Clips become empty slots, so no file, path or
 // media id leaves the project; what stays is how the piece is built and what it looks like.
 
+import { sliceKeys } from "./animate";
 import { captionText } from "./captions";
 import { sanitizeTemplate, slugify, TEMPLATE_FORMAT, TEMPLATE_LIMITS, TEMPLATE_VERSION, type TemplateResult } from "./template";
-import { itemEnd, newId, type Item, type MediaItem, type Micros, type Project, type Track } from "./project";
+import { itemEnd, newId, type Item, type KeyframeMap, type MediaItem, type Micros, type Project, type Track } from "./project";
 
 interface Picked {
   item: Item;
@@ -94,12 +95,18 @@ export function captureTemplate(p: Project, ids: readonly string[] | null, name:
   });
 }
 
+/** A trimmed clip can hold keys outside itself. The template keeps the motion that shows, with a key on each edge. */
+function keysWithin(item: Item): KeyframeMap | undefined {
+  if (!item.keyframes) return undefined;
+  return Object.fromEntries(Object.entries(item.keyframes).map(([path, keys]) => [path, sliceKeys(keys, 0, item.duration)]));
+}
+
 function templateItem(item: Item, slot: string | undefined, joined: boolean, start: Micros): Record<string, unknown> {
   const base = {
     start,
     duration: item.duration,
     transform: item.transform,
-    keyframes: item.keyframes,
+    keyframes: keysWithin(item),
     transitionIn: joined ? item.transitionIn : undefined,
     animationIn: item.animationIn,
     animationOut: item.animationOut,
