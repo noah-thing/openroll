@@ -56,6 +56,8 @@ jobs:
           run export-formats
           run mcp
           run tl-gestures
+          run edit-guards
+          run export-truth
           run captions
           QA_SEED=qa/fixtures/seed-updated OPENROLL_NEWS_FEED=http://127.0.0.1:4599/feed.json run news
           ! grep -h "^FAIL\|pageerror" qa/shots/*.log
