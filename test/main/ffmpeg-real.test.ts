@@ -44,7 +44,7 @@ describe.skipIf(!have)("real ffmpeg", { timeout: 120_000 }, () => {
     expect(existsSync(raw)).toBe(true);
   });
 
-  const spec = (format: PipeFormat, over: Partial<PipeSpec> = {}): PipeSpec => ({ format, width: W, height: H, fps: 30, transparent: false, bitrate: 1_000_000, hasAudio: false, ...over });
+  const spec = (format: PipeFormat, over: Partial<PipeSpec> = {}): PipeSpec => ({ format, width: W, height: H, fps: 30, transparent: false, bitrate: 1_000_000, hasAudio: false, seconds: 1, ...over });
   const encode = (s: PipeSpec, name: string) => {
     const out = join(tmp, name);
     const a = pipeArgs(s, raw, s.hasAudio ? audio : null, out, join(tmp, `${name}.png`));
@@ -61,6 +61,19 @@ describe.skipIf(!have)("real ffmpeg", { timeout: 120_000 }, () => {
     expect(decodedFrames(f)).toBe(30);
   });
 
+  it("writes the colours players will show, and says which standard they follow", () => {
+    const frames = join(tmp, "green.rgba");
+    writeFileSync(frames, Buffer.alloc(W * H * 4 * 3, Buffer.from([0, 192, 0, 255])));
+    for (const format of ["prores422", "prores4444", "mp4-x264", "mp4-x265", "webm-vp9"] as const) {
+      const out = join(tmp, `green-${format}.out`);
+      run(pipeArgs(spec(format, { seconds: 0.1 }), frames, null, out, join(tmp, "p.png")).main);
+      expect(listing(out), format).toMatch(/Video: .*bt709/);
+      const rgb = spawnSync(ffmpeg, ["-v", "error", "-i", out, "-vf", "scale=in_color_matrix=bt709:in_range=tv,format=rgb24,crop=1:1:100:100", "-frames:v", "1", "-f", "rawvideo", "-"], { encoding: "buffer" }).stdout;
+      expect(rgb[1], format).toBeGreaterThan(185);
+      expect(rgb[1], format).toBeLessThan(199);
+    }
+  });
+
   it("keeps the last picture when the sound ends part way through it", () => {
     const frames = join(tmp, "frames31.rgba");
     run(["-f", "lavfi", "-i", `testsrc2=s=${W}x${H}:r=30:d=1.0333334,format=rgba`, "-f", "rawvideo", "-pix_fmt", "rgba", frames]);
@@ -68,9 +81,24 @@ describe.skipIf(!have)("real ffmpeg", { timeout: 120_000 }, () => {
     writeFileSync(short, Buffer.alloc(Math.round(48000 * 1.01) * 2 * 4));
     for (const format of ["prores422", "mp4-x264", "webm-vp9"] as const) {
       const out = join(tmp, `short-${format}.out`);
-      const a = pipeArgs(spec(format, { hasAudio: true }), frames, short, out, join(tmp, "p.png"));
+      const a = pipeArgs(spec(format, { hasAudio: true, seconds: 31 / 30 }), frames, short, out, join(tmp, "p.png"));
       run(a.main);
       expect(decodedFrames(out), format).toBe(31);
+    }
+  });
+
+  it("does not pad the sound of a very short export", () => {
+    const frames = join(tmp, "frames6.rgba");
+    run(["-f", "lavfi", "-i", `testsrc2=s=${W}x${H}:r=30:d=0.2,format=rgba`, "-f", "rawvideo", "-pix_fmt", "rgba", frames]);
+    const sound = join(tmp, "audio200.f32");
+    writeFileSync(sound, Buffer.alloc(48000 * 0.2 * 2 * 4));
+    for (const format of ["prores422", "mp4-x264", "webm-vp9"] as const) {
+      const out = join(tmp, `tiny-${format}.out`);
+      run(pipeArgs(spec(format, { hasAudio: true, seconds: 0.2 }), frames, sound, out, join(tmp, "p.png")).main);
+      expect(decodedFrames(out), format).toBe(6);
+      const pcm = spawnSync(ffmpeg, ["-v", "error", "-i", out, "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-f", "s16le", "-"], { encoding: "buffer" }).stdout;
+      // An encoder may round up to its own block size, far below the extra second this guards against.
+      expect(pcm.length / 2 / 48000, format).toBeLessThan(0.26);
     }
   });
 
@@ -137,7 +165,7 @@ describe.skipIf(!have)("real ffmpeg", { timeout: 120_000 }, () => {
   });
 
   it("encodes an audio only m4a from the staged mix, for Chromium builds with no AAC encoder", () => {
-    const spec: PipeSpec = { format: "m4a-aac", width: W, height: H, fps: 30, transparent: false, bitrate: 0, hasAudio: true };
+    const spec: PipeSpec = { format: "m4a-aac", width: W, height: H, fps: 30, transparent: false, bitrate: 0, hasAudio: true, seconds: 1 };
     const out = join(tmp, "sound.m4a");
     run(pipeArgs(spec, "pipe:0", audio, out, "").main);
     const s = streams(out);

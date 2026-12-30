@@ -239,18 +239,18 @@ describe("conversion arguments", () => {
   });
 });
 
-const spec = (over: Partial<PipeSpec> = {}): PipeSpec => ({ format: "prores4444", width: 640, height: 360, fps: 30, transparent: true, bitrate: 4_000_000, hasAudio: false, ...over });
+const spec = (over: Partial<PipeSpec> = {}): PipeSpec => ({ format: "prores4444", width: 640, height: 360, fps: 30, transparent: true, bitrate: 4_000_000, hasAudio: false, seconds: 1, ...over });
 
 describe("piped export arguments", () => {
   it("straightens premultiplied frames for ProRes 4444 with alpha", () => {
     const { main, twoPass } = pipeArgs(spec(), "pipe:0", null, "out.mov", "p.png");
     expect(twoPass).toBe(false);
-    expect(main.join(" ")).toContain("vflip,unpremultiply=inplace=1,format=yuva444p10le");
+    expect(main.join(" ")).toContain("vflip,unpremultiply=inplace=1,scale=out_color_matrix=bt709:out_range=tv,format=yuva444p10le");
     expect(main).toContain("-an");
   });
 
   it("uses an opaque pixel format when nothing is transparent", () => {
-    expect(pipeArgs(spec({ transparent: false }), "pipe:0", null, "o", "p").main.join(" ")).toContain("vflip,format=yuv444p10le");
+    expect(pipeArgs(spec({ transparent: false }), "pipe:0", null, "o", "p").main.join(" ")).toContain("vflip,scale=out_color_matrix=bt709:out_range=tv,format=yuv444p10le");
   });
 
   it("adds staged audio with a matching codec", () => {

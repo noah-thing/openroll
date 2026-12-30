@@ -20,6 +20,11 @@ function head(spec: PipeSpec): string {
   return spec.transparent ? "vflip,unpremultiply=inplace=1" : "vflip";
 }
 
+/** To YUV with the matrix players expect for HD, tagged as such. ffmpeg would use the one for SD, which shifts every colour. */
+function yuv(spec: PipeSpec, format: string): string {
+  return `${head(spec)},scale=out_color_matrix=bt709:out_range=tv,format=${format},setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709`;
+}
+
 function audioInput(audioFile: string): string[] {
   return ["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", audioFile];
 }
@@ -49,38 +54,39 @@ export function pipeArgs(spec: PipeSpec, source: string, audioFile: string | nul
     ...(audio.length ? ["-map", "1:a:0"] : []),
     ...codecArgs,
     // Padded so the picture decides the length: audio that ends mid frame must not take the last frame with it.
-    ...(audio.length ? ["-af", "apad", ...audioCodec, "-shortest"] : ["-an"]),
+    // -shortest would let a second of padding through on a very short export.
+    ...(audio.length ? ["-af", "apad", ...audioCodec, "-t", spec.seconds.toFixed(6)] : ["-an"]),
     "-f", MUXER[spec.format], output,
   ];
 
   switch (spec.format) {
     case "prores422":
-      return { twoPass: false, main: out(["-vf", `${head(spec)},format=yuv422p10le`, "-c:v", "prores_ks", "-profile:v", "2", "-vendor", "apl0", "-bits_per_mb", "8000"], ["-c:a", "pcm_s16le"]) };
+      return { twoPass: false, main: out(["-vf", yuv(spec, "yuv422p10le"), "-c:v", "prores_ks", "-profile:v", "2", "-vendor", "apl0", "-bits_per_mb", "8000"], ["-c:a", "pcm_s16le"]) };
     case "prores4444":
       return {
         twoPass: false,
         main: out(
           spec.transparent
-            ? ["-vf", `${head(spec)},format=yuva444p10le`, "-c:v", "prores_ks", "-profile:v", "4", "-vendor", "apl0", "-alpha_bits", "16"]
-            : ["-vf", `${head(spec)},format=yuv444p10le`, "-c:v", "prores_ks", "-profile:v", "4", "-vendor", "apl0"],
+            ? ["-vf", yuv(spec, "yuva444p10le"), "-c:v", "prores_ks", "-profile:v", "4", "-vendor", "apl0", "-alpha_bits", "16"]
+            : ["-vf", yuv(spec, "yuv444p10le"), "-c:v", "prores_ks", "-profile:v", "4", "-vendor", "apl0"],
           ["-c:a", "pcm_s16le"],
         ),
       };
     case "mp4-x264":
       return {
         twoPass: false,
-        main: out(["-vf", `${head(spec)},format=yuv420p`, "-c:v", "libx264", "-preset", "medium", "-b:v", String(spec.bitrate), "-maxrate", String(Math.round(spec.bitrate * 1.5)), "-bufsize", String(spec.bitrate * 2), "-movflags", "+faststart"], ["-c:a", "aac", "-b:a", "192k"]),
+        main: out(["-vf", yuv(spec, "yuv420p"), "-c:v", "libx264", "-preset", "medium", "-b:v", String(spec.bitrate), "-maxrate", String(Math.round(spec.bitrate * 1.5)), "-bufsize", String(spec.bitrate * 2), "-movflags", "+faststart"], ["-c:a", "aac", "-b:a", "192k"]),
       };
     case "mp4-x265":
       return {
         twoPass: false,
-        main: out(["-vf", `${head(spec)},format=yuv420p`, "-c:v", "libx265", "-preset", "medium", "-b:v", String(spec.bitrate), "-tag:v", "hvc1", "-movflags", "+faststart"], ["-c:a", "aac", "-b:a", "192k"]),
+        main: out(["-vf", yuv(spec, "yuv420p"), "-c:v", "libx265", "-preset", "medium", "-b:v", String(spec.bitrate), "-tag:v", "hvc1", "-movflags", "+faststart"], ["-c:a", "aac", "-b:a", "192k"]),
       };
     case "webm-vp9":
       return {
         twoPass: false,
         main: out(
-          ["-vf", `${head(spec)},format=${spec.transparent ? "yuva420p" : "yuv420p"}`, "-c:v", "libvpx-vp9", "-b:v", String(spec.bitrate), "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-auto-alt-ref", "0"],
+          ["-vf", yuv(spec, spec.transparent ? "yuva420p" : "yuv420p"), "-c:v", "libvpx-vp9", "-b:v", String(spec.bitrate), "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-auto-alt-ref", "0"],
           ["-c:a", "libopus", "-b:a", "160k"],
         ),
       };

@@ -3,7 +3,8 @@ import type { MediaItem, MediaRef, Micros, Project } from "../core/project";
 import { itemEnd } from "../core/project";
 import { audible } from "../core/audio-plan";
 import { localAtPlayed, playedOffset, speedNow } from "../core/speed";
-import { buildChain, createBus, loadWorklet, setRate, type ItemChain } from "./audio-graph";
+import { decoded, joinSound, playBlock } from "./audio-blocks";
+import { buildChain, createBus, loadWorklet, type ItemChain } from "./audio-graph";
 
 /** Seconds of audio scheduled ahead of what is playing. */
 const LEAD = 1.2;
@@ -11,6 +12,8 @@ const LEAD = 1.2;
 const START_DELAY = 0.08;
 /** How long a finished voice stays connected, so echo and reverb tails ring out. */
 const TAIL_MS = 2500;
+/** Seconds of source joined per block. The first one is short so sound starts with the picture. */
+const BLOCKS = { first: 0.15, rest: 0.6, shared: 0.01 };
 
 interface Voice {
   cancelled: boolean;
@@ -31,6 +34,7 @@ export class AudioEngine {
   readonly ctx = new AudioContext({ latencyHint: "interactive", sampleRate: 48_000 });
   private master = this.ctx.createGain();
   private voices: Voice[] = [];
+  /** By url, so a relinked file or a finished proxy is opened afresh. */
   private tracks = new Map<string, Promise<InputAudioTrack | null>>();
   private startCtx = 0;
   private startT: Micros = 0;
@@ -115,12 +119,16 @@ export class AudioEngine {
     this.startT = t;
   }
 
-  private trackFor(media: MediaRef, url: string): Promise<InputAudioTrack | null> {
-    let t = this.tracks.get(media.id);
+  private trackFor(url: string): Promise<InputAudioTrack | null> {
+    let t = this.tracks.get(url);
     if (!t) {
       const input = new Input({ formats: ALL_FORMATS, source: new UrlSource(url) });
-      t = input.getPrimaryAudioTrack().catch(() => null);
-      this.tracks.set(media.id, t);
+      t = input.getPrimaryAudioTrack().catch(() => {
+        // The file may be back the next time someone presses play.
+        this.tracks.delete(url);
+        return null;
+      });
+      this.tracks.set(url, t);
     }
     return t;
   }
@@ -142,7 +150,7 @@ export class AudioEngine {
     chain.output.connect(gain);
     const voice: Voice = { cancelled: false, done: false, nodes: new Set(), gain, chain };
     this.voices.push(voice);
-    void this.runVoice(voice, item, media, url)
+    void this.runVoice(voice, item, url)
       .catch(err => console.warn("audio voice stopped", err))
       .finally(() => {
         voice.done = true;
@@ -162,47 +170,25 @@ export class AudioEngine {
     }, TAIL_MS);
   }
 
-  private async runVoice(voice: Voice, item: MediaItem, media: MediaRef, url: string): Promise<void> {
-    const track = await this.trackFor(media, url);
+  private async runVoice(voice: Voice, item: MediaItem, url: string): Promise<void> {
+    const track = await this.trackFor(url);
     if (!track || voice.cancelled) return;
     const sink = new AudioBufferSink(track);
     const from = Math.max(this.startT, item.start);
     const srcStart = (item.in + playedOffset(item, from - item.start)) / 1e6;
     const srcEnd = (item.in + playedOffset(item, item.duration)) / 1e6;
 
-    for await (const { buffer, timestamp } of sink.buffers(srcStart, srcEnd)) {
+    const toCtx = (source: number) => this.ctxTimeFor(item.start + localAtPlayed(item, source * 1e6 - item.in)) - voice.chain.latency;
+    for await (const block of joinSound(decoded(sink.buffers(srcStart, srcEnd)), BLOCKS)) {
       if (voice.cancelled) break;
-      // timeline position of this buffer's first sample
-      const tl = item.start + localAtPlayed(item, timestamp * 1e6 - item.in);
-      const lead = voice.chain.latency;
-      let when = this.ctxTimeFor(tl) - lead;
-      let offset = 0;
-      if (timestamp < srcStart) {
-        offset = srcStart - timestamp;
-        when = this.ctxTimeFor(from) - lead;
-      }
-      const remaining = srcEnd - (timestamp + offset);
-      const duration = Math.min(buffer.duration - offset, remaining);
-      if (duration <= 0) continue;
-      const late = this.ctx.currentTime - when;
-      let skipped = 0;
-      if (late > 0) {
-        // decoder fell behind: skip what we missed rather than play it late and drift
-        skipped = item.ramp ? sourceSkipped(item, timestamp + offset, late) : late * item.speed;
-        offset += skipped;
-        when = this.ctx.currentTime;
-        if (offset >= buffer.duration) continue;
-      }
-      const node = this.ctx.createBufferSource();
-      node.buffer = buffer;
-      const length = Math.max(0, duration - skipped);
-      setRate(node, item, when, timestamp + offset, timestamp + offset + length);
-      node.connect(voice.chain.input);
+      // When the decoder falls behind, what was missed is skipped. Playing it late would drift from the picture.
+      const played = playBlock(this.ctx, voice.chain.input, item, block, { from: srcStart, to: srcEnd, toCtx, earliest: this.ctx.currentTime });
+      if (!played) continue;
+      const { node, when } = played;
       node.onended = () => {
         voice.nodes.delete(node);
         this.retire(voice);
       };
-      node.start(when, offset, length);
       voice.nodes.add(node);
 
       const ahead = when - this.ctx.currentTime;
@@ -239,20 +225,20 @@ export class AudioEngine {
           if (item.type !== "media" || item.freeze || item.volume <= 0 || t < item.start || t >= itemEnd(item)) continue;
           const media = p.media[item.mediaId];
           if (!media?.hasAudio || !urls[media.id]) continue;
-          await this.grain(item, media, urls[media.id], t).catch(() => {});
+          await this.grain(item, urls[media.id], t).catch(() => {});
         }
       }
       await sleep(30);
     }
   }
 
-  private async grain(item: MediaItem, media: MediaRef, url: string, t: Micros): Promise<void> {
-    const track = await this.trackFor(media, url);
+  private async grain(item: MediaItem, url: string, t: Micros): Promise<void> {
+    const track = await this.trackFor(url);
     if (!track) return;
-    let sink = this.scrubSinks.get(media.id);
+    let sink = this.scrubSinks.get(url);
     if (!sink) {
       sink = new AudioBufferSink(track);
-      this.scrubSinks.set(media.id, sink);
+      this.scrubSinks.set(url, sink);
     }
     const played = playedOffset(item, t - item.start);
     const src = (item.reversed ? item.in + (item.ramp ? item.ramp.span : item.duration * item.speed) - played : item.in + played) / 1e6;
@@ -287,12 +273,6 @@ export class AudioEngine {
     this.stop();
     if (this.ctx.state !== "closed") void this.ctx.close().catch(() => {});
   }
-}
-
-/** Source seconds a ramped clip gets through in `late` seconds of timeline, starting from source second `from`. */
-function sourceSkipped(item: MediaItem, from: number, late: number): number {
-  const l = localAtPlayed(item, from * 1e6 - item.in);
-  return (playedOffset(item, l + late * 1e6) - playedOffset(item, l)) / 1e6;
 }
 
 function sleep(ms: number): Promise<void> {

@@ -27,6 +27,8 @@ function validSpec(s: unknown): s is PipeSpec {
     p.fps > 0 && p.fps <= 240 &&
     typeof p.transparent === "boolean" &&
     typeof p.hasAudio === "boolean" &&
+    Number.isFinite(p.seconds) &&
+    p.seconds! > 0 &&
     Number.isFinite(p.bitrate)
   );
 }

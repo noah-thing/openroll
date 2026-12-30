@@ -1,9 +1,10 @@
 import { ALL_FORMATS, AudioBufferSink, AudioSample, AudioSampleSource, Input, Mp4OutputFormat, Output, StreamTarget, UrlSource, type InputAudioTrack, type StreamTargetChunk } from "mediabunny";
 import { audible } from "../core/audio-plan";
-import { itemEnd, type MediaItem, type Project } from "../core/project";
+import { frameCount, itemEnd, projectDuration, type MediaItem, type Project } from "../core/project";
 import type { PipeSpec } from "../shared/ffexport";
 import { localAtPlayed, playedOffset } from "../core/speed";
-import { buildChain, calibrate, createBus, loadWorklet, needsWorklet, setRate } from "./audio-graph";
+import { decoded, joinSound, playBlock } from "./audio-blocks";
+import { buildChain, calibrate, createBus, loadWorklet, needsWorklet } from "./audio-graph";
 import { ensureAac } from "./aac";
 import { ladder, pipeFormat } from "./export-formats";
 import type { ExportIn, ExportOut, ExportSettings } from "./export-protocol";
@@ -28,6 +29,8 @@ const PREROLL = 1.5;
 /** Room before time zero for processors that delay their output. */
 const LATENCY_ROOM = 0.02;
 const AUDIO_CHUNK = 10;
+/** Seconds of source joined per block: a whole chunk at normal speed, bounded for clips that run many times faster. */
+const BLOCKS = { first: 15, rest: 15, shared: 0.01 };
 
 /** A failure no other encoder would get around, such as a full disk, so the ladder stops here. */
 export class FatalExportError extends Error {}
@@ -150,6 +153,7 @@ export class Exporter {
         transparent: s.transparent,
         bitrate: s.bitrate,
         hasAudio: staged > 0,
+        seconds: frameCount(projectDuration(this.project), s.fps) / s.fps,
       };
       await window.openroll.ffexport.begin(id, this.writerId, spec);
       if (spec.format !== "m4a-aac") {
@@ -168,7 +172,7 @@ export class Exporter {
 
   /** Interleaved float32 stereo into the staging file. Returns the bytes written; 0 means silence. */
   private async stageAudio(id: string, h: ExportHandlers): Promise<number> {
-    const total = itemsEnd(this.project) / 1e6;
+    const total = projectDuration(this.project) / 1e6;
     if (!this.hasAudio()) return 0;
     let bytes = 0;
     for (let from = 0; from < total; from += AUDIO_CHUNK) {
@@ -193,7 +197,7 @@ export class Exporter {
 
   private async audioOnly(s: ExportSettings, h: ExportHandlers): Promise<Result> {
     const started = performance.now();
-    const total = itemsEnd(this.project) / 1e6;
+    const total = projectDuration(this.project) / 1e6;
     const chunks = Math.max(1, Math.ceil(total / AUDIO_CHUNK));
     const progress = (n: number) => h.onProgress({ frame: n, frames: chunks, elapsed: (performance.now() - started) / 1000, bytes: 0 });
     let written = 0;
@@ -278,7 +282,7 @@ export class Exporter {
    */
   private async mix(from: number, seconds: number): Promise<Float32Array[]> {
     const p = this.project;
-    const total = Math.min(seconds, Math.max(0, itemsEnd(p) / 1e6 - from));
+    const total = Math.min(seconds, Math.max(0, projectDuration(p) / 1e6 - from));
     const lead = from === 0 ? LATENCY_ROOM : Math.min(from, PREROLL);
     const frames = Math.max(1, Math.round((total + lead) * RATE));
     const ctx = new OfflineAudioContext(2, frames, RATE);
@@ -314,16 +318,9 @@ export class Exporter {
     const srcFrom = (item.in + playedOffset(item, from - item.start)) / 1e6;
     const srcTo = (item.in + playedOffset(item, to - item.start)) / 1e6;
     const sink = new AudioBufferSink(track);
-    for await (const { buffer, timestamp } of sink.buffers(srcFrom, srcTo)) {
-      const node = ctx.createBufferSource();
-      node.buffer = buffer;
-      node.connect(chain.input);
-      const offset = Math.max(0, srcFrom - timestamp);
-      const tl = item.start + localAtPlayed(item, (timestamp + offset) * 1e6 - item.in);
-      const dur = Math.min(buffer.duration - offset, srcTo - (timestamp + offset));
-      const when = Math.max(0, at(tl) - chain.latency);
-      setRate(node, item, when, timestamp + offset, timestamp + offset + dur);
-      if (dur > 0) node.start(when, offset, dur);
+    const toCtx = (source: number) => (item.start + localAtPlayed(item, source * 1e6 - item.in) - winStart) / 1e6 - chain.latency;
+    for await (const block of joinSound(decoded(sink.buffers(srcFrom, srcTo)), BLOCKS)) {
+      playBlock(ctx, chain.input, item, block, { from: srcFrom, to: srcTo, toCtx, earliest: 0 });
     }
   }
 }
@@ -332,12 +329,6 @@ export class Exporter {
 export function ipcReason(err: unknown): string {
   const text = err instanceof Error ? err.message : String(err);
   return text.replace(/^Error invoking remote method '[^']*': (Error: )?/, "").replace(/^Error: /, "");
-}
-
-function itemsEnd(p: Project): number {
-  let end = 0;
-  for (const t of p.tracks) for (const i of t.items) end = Math.max(end, itemEnd(i));
-  return end;
 }
 
 function pcm16(planes: Float32Array[]): Uint8Array {

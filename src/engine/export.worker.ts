@@ -25,7 +25,7 @@ import { aiLayerFields, nextFrameTime, temporalLayer, temporalPlan } from "./ai/
 import { AiStore } from "./ai/store";
 import type { AiSync } from "./ai/protocol";
 import type { MediaRef, Project } from "../core/project";
-import { projectDuration } from "../core/project";
+import { frameCount, projectDuration } from "../core/project";
 import type { ExportIn, ExportOut, ExportSettings } from "./export-protocol";
 import { ensureAac } from "./aac";
 
@@ -55,6 +55,8 @@ class SequentialReader {
   private done = false;
 
   private hardware = true;
+  /** Output frame that last asked for a picture. */
+  usedAt = 0;
 
   constructor(private track: InputVideoTrack) {
     this.sink = new VideoSampleSink(track, { hardwareAcceleration: "prefer-hardware" });
@@ -121,7 +123,7 @@ async function run(project: Project, urls: Record<string, string>, s: ExportSett
   await loadFonts(self.fonts);
   const duration = projectDuration(project);
   const fps = s.fps;
-  const frameCount = still ? 1 : Math.max(1, Math.ceil((duration / 1e6) * fps));
+  const frames = still ? 1 : frameCount(duration, fps);
   const canvas = new OffscreenCanvas(s.width, s.height);
   const compositor = new Compositor(canvas);
   compositor.resize(s.width, s.height, project.settings.width, project.settings.height);
@@ -251,12 +253,12 @@ async function run(project: Project, urls: Record<string, string>, s: ExportSett
 
   const started = performance.now();
   try {
-    for (let i = 0; i < frameCount; i++) {
+    for (let i = 0; i < frames; i++) {
       if (cancelled) throw new Error("cancelled");
       const t = still ? s.at : Math.round((i / fps) * 1e6);
       if (!still && i % Math.round(fps) === 0) await pumpAudio(t / 1e6 + 2);
       const scene = buildScene(project, t);
-      const frames: VideoFrame[] = [];
+      const open: VideoFrame[] = [];
       const layerFor = async (v: Visual): Promise<Layer | null> => {
         const base = layerFields(v.place);
         const ai = v.kind === "media" ? aiLayerFields(aiStore, project, v, t) : {};
@@ -274,7 +276,7 @@ async function run(project: Project, urls: Record<string, string>, s: ExportSett
         if (v.media.kind === "image") {
           let bmp = images.get(v.media.id);
           if (!bmp) {
-            bmp = await createImageBitmap(await (await fetch(urls[v.media.id])).blob(), { imageOrientation: "from-image" });
+            bmp = await createImageBitmap(await (await fetch(urls[v.media.id])).blob(), { imageOrientation: "from-image", premultiplyAlpha: "none" });
             images.set(v.media.id, bmp);
           }
           return { ...base, ...ai, source: { key: "img:" + v.media.id, pixels: bmp, version: 1, width: bmp.width, height: bmp.height } };
@@ -286,10 +288,11 @@ async function run(project: Project, urls: Record<string, string>, s: ExportSett
           reader = new SequentialReader(track);
           readers.set(v.item.id, reader);
         }
+        reader.usedAt = i;
         const sample = await reader.frameAt(v.sourceTime / 1e6);
         if (!sample) return null;
         const f = sample.toVideoFrame();
-        frames.push(f);
+        open.push(f);
         const big = v.item.enhance?.upscale ? await upscaled(v.item.id, sample.timestamp, f) : null;
         const layer: Layer = big
           ? { ...base, ...ai, source: { key: v.item.id, pixels: big, version: `${t}u`, width: big.width, height: big.height, rotation: sample.rotation } }
@@ -302,11 +305,12 @@ async function run(project: Project, urls: Record<string, string>, s: ExportSett
             const track = await trackOf(v.media);
             if (track) readers.set(key, (ahead = new SequentialReader(track)));
           }
+          if (ahead) ahead.usedAt = i;
           const seconds = v.sourceTime / 1e6;
           const other = await ahead?.frameAt(nextFrameTime(v.media, seconds));
           if (other && other.timestamp > sample.timestamp) {
             const g = other.toVideoFrame();
-            frames.push(g);
+            open.push(g);
             const bigNext = v.item.enhance?.upscale ? await upscaled(key, other.timestamp, g) : null;
             layer.temporal = temporalLayer(plan, sample, other, seconds, bigNext ? { key, pixels: bigNext, version: `${t}u`, width: bigNext.width, height: bigNext.height, rotation: other.rotation } : { key, pixels: g, version: t, width: g.codedWidth, height: g.codedHeight, rotation: other.rotation });
           }
@@ -327,23 +331,29 @@ async function run(project: Project, urls: Record<string, string>, s: ExportSett
       }
       compositor.render(nodes, hex(project.settings.background));
       if (video) {
-        for (const f of frames) f.close();
+        for (const f of open) f.close();
         await video.add(i / fps, 1 / fps);
       } else if (still) {
         const px = new Uint8Array(s.width * s.height * 4);
         compositor.readRaw(s.transparent, px);
-        for (const f of frames) f.close();
+        for (const f of open) f.close();
         await writeStill(px);
       } else {
         const next = { read: compositor.beginRead(s.transparent), px: new Uint8Array(s.width * s.height * 4) };
-        for (const f of frames) f.close();
+        for (const f of open) f.close();
         if (landing) await deliver(landing);
         landing = next;
       }
 
-      if (i % 5 === 0 || i === frameCount - 1) {
+      // A long edit has hundreds of clips and a graphics card only a few decoders, so a clip that is over gives its decoder back.
+      for (const [key, r] of readers) if (i - r.usedAt > fps) {
+        r.dispose();
+        readers.delete(key);
+      }
+
+      if (i % 5 === 0 || i === frames - 1) {
         const elapsed = (performance.now() - started) / 1000;
-        post({ type: "progress", frame: i + 1, frames: frameCount, elapsed, bytes: written });
+        post({ type: "progress", frame: i + 1, frames, elapsed, bytes: written });
       }
     }
     if (landing) await deliver(landing);

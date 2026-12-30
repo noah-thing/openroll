@@ -46,7 +46,8 @@ const readers = new Map<string, { reader: VideoReader | null; lastUsed: number; 
 const reportedSlow = new Set<string>();
 /** Readers kept warm for clips that are not on screen. Every one holds a decoder, and hardware decoders run out fast. */
 const OFFSCREEN_READERS = 6;
-const images = new Map<string, ImageBitmap | Promise<ImageBitmap | null>>();
+/** `bmp` is null until the picture has loaded, and stays null when it cannot be read. */
+const images = new Map<string, { url: string; bmp: ImageBitmap | null }>();
 
 const stats = { frames: 0, skipped: 0, late: 0, since: performance.now(), worst: 0, settles: [] as number[] };
 
@@ -171,21 +172,22 @@ function readerFor(itemId: string, media: MediaRef): VideoReader | null {
 }
 
 function imageFor(media: MediaRef): ImageBitmap | null {
-  const hit = images.get(media.id);
-  if (hit instanceof ImageBitmap) return hit;
-  if (hit) return null;
   const url = urls[media.id];
+  const hit = images.get(media.id);
+  if (hit?.url === url) return hit?.bmp ?? null;
   if (!url) return null;
-  const p = fetch(url)
+  const slot: { url: string; bmp: ImageBitmap | null } = { url, bmp: null };
+  images.set(media.id, slot);
+  hit?.bmp?.close();
+  void fetch(url)
     .then(r => r.blob())
-    .then(b => createImageBitmap(b, { imageOrientation: "from-image" }))
+    .then(b => createImageBitmap(b, { imageOrientation: "from-image", premultiplyAlpha: "none" }))
     .then(bmp => {
-      images.set(media.id, bmp);
+      if (images.get(media.id) !== slot) return bmp.close();
+      slot.bmp = bmp;
       dirty = true;
-      return bmp;
     })
-    .catch(() => null);
-  images.set(media.id, p);
+    .catch(() => {});
   return null;
 }
 
@@ -199,9 +201,6 @@ function dropChangedSources(): void {
     }
     s.input.dispose();
     sources.delete(id);
-    const img = images.get(id);
-    if (img instanceof ImageBitmap) img.close();
-    images.delete(id);
   }
 }
 
@@ -223,7 +222,7 @@ function pruneSources(): void {
     sources.delete(id);
   }
   for (const [id, img] of images) if (!project.media[id]) {
-    if (img instanceof ImageBitmap) img.close();
+    img.bmp?.close();
     images.delete(id);
   }
 }
@@ -259,7 +258,7 @@ function toLayer(v: Visual, p: Project, scale: number): Layer | null {
   if (v.media.kind === "image") {
     const bmp = imageFor(v.media);
     if (!bmp) return null;
-    return { ...base, ...ai, source: { key: "img:" + v.media.id, pixels: bmp, version: 1, width: bmp.width, height: bmp.height } };
+    return { ...base, ...ai, source: { key: "img:" + v.media.id, pixels: bmp, version: urls[v.media.id], width: bmp.width, height: bmp.height } };
   }
   const reader = readerFor(v.item.id, v.media);
   if (!reader) return null;
@@ -412,7 +411,7 @@ function settled(t: number): boolean {
   if (!project || !fontsReady) return false;
   for (const [id, need] of frameNeeds(buildScene(project, t))) {
     if (need.media.kind === "image") {
-      if (!(images.get(need.media.id) instanceof ImageBitmap)) return false;
+      if (!images.get(need.media.id)?.bmp) return false;
       continue;
     }
     const r = readers.get(id)?.reader;

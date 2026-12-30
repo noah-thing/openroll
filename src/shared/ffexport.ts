@@ -14,6 +14,8 @@ export interface PipeSpec {
   bitrate: number;
   /** An audio file was written first with ffexport.audio. */
   hasAudio: boolean;
+  /** Length of the picture in seconds. */
+  seconds: number;
 }
 
 export const PIPE_EXTENSION: Record<PipeFormat, string> = {
