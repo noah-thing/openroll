@@ -4,6 +4,7 @@
   "installCommand": "true",
   "buildCommand": "rm -rf _site && mkdir _site && cp -R site/. _site/ && cp install.sh _site/install && cp install.ps1 _site/install.ps1",
   "outputDirectory": "_site",
+  "ignoreCommand": "exit 1",
   "headers": [
     {
       "source": "/install",
