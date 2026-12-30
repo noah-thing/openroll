@@ -47,7 +47,7 @@ describe("agentPathProblem", () => {
 
 describe("networkHost", () => {
   it("names the server of a share and nothing else", () => {
-    expect(networkHost("\\\\nas\\footage\\a.mp4", "win32")).toBe("nas");
+    expect(networkHost("\\\\NAS\\footage\\a.mp4", "win32")).toBe("nas");
     expect(networkHost("//10.0.0.4/x/a.mp4", "win32")).toBe("10.0.0.4");
     expect(networkHost("C:\\Videos\\a.mp4", "win32")).toBeNull();
     expect(networkHost("\\\\?\\C:\\Videos\\a.mp4", "win32")).toBeNull();

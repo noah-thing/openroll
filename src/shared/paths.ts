@@ -33,7 +33,7 @@ export function isInside(path: string, dir: string, platform: string): boolean {
 
 /** The server behind a Windows network path, or null for a file on this computer. */
 export function networkHost(path: string, platform: string): string | null {
-  return platform === "win32" ? (/^[\\/]{2}([^\\/?.][^\\/]*)/.exec(path)?.[1] ?? null) : null;
+  return platform === "win32" ? (/^[\\/]{2}([^\\/?.][^\\/]*)/.exec(path)?.[1].toLowerCase() ?? null) : null;
 }
 
 const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i;

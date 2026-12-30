@@ -286,11 +286,9 @@ function registerIpc(): void {
     const out: FileInfo[] = [];
     for (const p of r.filePaths) {
       const i = await info(p);
-      if (i) {
-        allowSource(p);
-        out.push(i);
-      }
+      if (i) out.push(i);
     }
+    allowPicked(out);
     return out;
   });
 
@@ -309,11 +307,9 @@ function registerIpc(): void {
     for (const p of paths) {
       if (typeof p !== "string" || !isMediaFile(p)) continue;
       const i = await info(p);
-      if (i) {
-        allowSource(p);
-        out.push(i);
-      }
+      if (i) out.push(i);
     }
+    allowPicked(out);
     return out;
   });
 
@@ -415,7 +411,6 @@ function registerIpc(): void {
     if (typeof path !== "string" || !path.endsWith(".openroll")) return null;
     const text = await readFile(path, "utf8");
     if (text) {
-      const known = (await journal.idForPath(path)) !== null;
       session.setProject(path);
       // The state the project had when this session began, so any session can be rolled back whole.
       void journal.record(text, { path, name: basename(path, ".openroll") }, { force: true }).catch(() => {});
@@ -423,7 +418,7 @@ function registerIpc(): void {
       try {
         const doc = JSON.parse(text);
         const paths = Object.values<{ path?: unknown }>(doc.media ?? {}).map(m => m?.path).filter((p): p is string => typeof p === "string" && isMediaFile(p));
-        const refused = known ? new Set<string>() : await refusedHosts(paths);
+        const refused = await refusedHosts(paths);
         for (const p of paths) if (!refused.has(networkHost(p, process.platform) ?? "")) allowSource(p);
       } catch {
         /* the renderer reports bad JSON itself */
@@ -615,13 +610,33 @@ function isMediaFile(path: string): boolean {
   return MEDIA_EXT.includes(extname(path).slice(1).toLowerCase());
 }
 
+const hostsOf = (paths: string[]) => [...new Set(paths.map(p => networkHost(p, process.platform)).filter((h): h is string => h !== null))];
+const trustedFile = () => join(app.getPath("userData"), "trusted-servers.json");
+
+async function trustedHosts(): Promise<Set<string>> {
+  const list: unknown = await readFile(trustedFile(), "utf8").then(JSON.parse).catch(() => null);
+  return new Set(Array.isArray(list) ? list : []);
+}
+
+async function trustHosts(hosts: string[]): Promise<void> {
+  const known = await trustedHosts();
+  if (hosts.some(h => !known.has(h))) await writeFile(trustedFile(), JSON.stringify([...known, ...hosts.filter(h => !known.has(h))])).catch(() => {});
+}
+
+/** Files the person picked themselves. Picking one from a server says that server is fine. */
+function allowPicked(files: FileInfo[]): void {
+  for (const f of files) allowSource(f.path);
+  void trustHosts(hostsOf(files.map(f => f.path)));
+}
+
 /**
- * Opening a file on a Windows share sends the person's sign in to that server, so a project that
- * was never opened here before does not get to do that on its own.
+ * Opening a file on a Windows share sends the person's sign in to that server, so a project
+ * does not get to do that with a server they never agreed to.
  */
 async function refusedHosts(paths: string[]): Promise<Set<string>> {
-  const hosts = [...new Set(paths.map(p => networkHost(p, process.platform)).filter((h): h is string => h !== null))];
-  if (!hosts.length || !win) return new Set();
+  const known = await trustedHosts();
+  const hosts = hostsOf(paths).filter(h => !known.has(h));
+  if (!hosts.length || !win) return new Set(hosts);
   const { response } = await dialog.showMessageBox(win, {
     type: "question",
     message: `This project uses files on ${hosts.join(", ")}`,
@@ -631,7 +646,9 @@ async function refusedHosts(paths: string[]): Promise<Set<string>> {
     cancelId: 0,
     noLink: true,
   });
-  return response === 1 ? new Set() : new Set(hosts);
+  if (response !== 1) return new Set(hosts);
+  await trustHosts(hosts);
+  return new Set();
 }
 
 /** What exports and conversions left behind when the app was killed. Raw frames can run to many gigabytes. */
