@@ -3,6 +3,7 @@ import type { Editor } from "../state/editor";
 
 export function Toasts({ editor }: { editor: Editor }) {
   const toasts = useEditor(editor, e => e.toasts);
+  const last = useEditor(editor, e => e.history.last);
   const mod = window.openroll.platform === "darwin" ? "⌘" : "Ctrl ";
   return (
     <div className="toasts" aria-live="polite">
@@ -25,7 +26,7 @@ export function Toasts({ editor }: { editor: Editor }) {
               {t.decline}
             </button>
           )}
-          {t.undo && (
+          {t.undo && t.step === last && (
             <button className="toast-undo" onClick={() => editor.undo()}>
               Undo <kbd>{mod}Z</kbd>
             </button>

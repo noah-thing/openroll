@@ -3,6 +3,7 @@ import { addEffectTo } from "../../../core/look/edit";
 import { EFFECT_GROUPS, EFFECTS, effectDef, type EffectDef } from "../../../core/look/effects";
 import { useEditor } from "../../lib/hooks";
 import type { Editor } from "../../state/editor";
+import { refuseLocked } from "../../state/timeline-actions";
 import { LookCard } from "./LookCard";
 import { drawLook, lookTarget, useFootage } from "./look-preview";
 
@@ -19,6 +20,7 @@ export function EffectsPanel({ editor }: { editor: Editor }) {
       editor.toast("Select a clip first");
       return;
     }
+    if (refuseLocked(editor, [itemId])) return;
     let added = false;
     editor.apply(`Add ${effectDef(kind)?.name.toLowerCase() ?? "effect"}`, p => {
       const r = addEffectTo(p, itemId, kind);

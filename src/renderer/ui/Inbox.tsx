@@ -7,6 +7,22 @@ function useInbox(): number {
   return useSyncExternalStore(inbox.subscribe, () => inbox.version);
 }
 
+/** Escape closes a card, on the home screen too, where no editor listens for it. */
+function useEscape(open: boolean, close: () => void): void {
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      latest.current();
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [open]);
+}
+
 /** The bell. Unread messages show as a count; opening the panel marks what you saw as read. */
 export function InboxButton() {
   useInbox();
@@ -166,14 +182,16 @@ export function NewsPopup() {
   const [closing, setClosing] = useState(false);
   const blockedByWhatsNew = !!inbox.whatsNew && !inbox.read.has(`release-${inbox.whatsNew.version}`);
   const item = blockedByWhatsNew ? undefined : inbox.unread().find(e => e.level === "popup");
-  if (!item) return null;
   const close = () => {
+    if (!item) return;
     setClosing(true);
     setTimeout(() => {
       inbox.markRead([item.id]);
       setClosing(false);
     }, 220);
   };
+  useEscape(!!item, close);
+  if (!item) return null;
   return (
     <div className={"modal-back popup-back" + (closing ? " closing" : "")} onPointerDown={e => e.target === e.currentTarget && close()}>
       <div className="modal news-popup" role="dialog" aria-label={item.title}>
@@ -209,11 +227,13 @@ export function WhatsNewDialog() {
   useInbox();
   const [closed, setClosed] = useState(false);
   const w = inbox.whatsNew;
-  if (!w || closed || inbox.read.has(`release-${w.version}`)) return null;
+  const open = !!w && !closed && !inbox.read.has(`release-${w.version}`);
   const close = () => {
     setClosed(true);
-    inbox.markRead([`release-${w.version}`]);
+    if (w) inbox.markRead([`release-${w.version}`]);
   };
+  useEscape(open, close);
+  if (!open) return null;
   return (
     <div className="modal-back" onPointerDown={e => e.target === e.currentTarget && close()}>
       <div className="modal whats-new" role="dialog" aria-label={`What's new in ${w.version}`}>

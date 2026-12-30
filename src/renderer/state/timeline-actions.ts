@@ -55,6 +55,13 @@ export function hasClip(): boolean {
 
 export const LOCKED = "That track is locked. Unlock it to make changes";
 
+/** Says so and returns true when every one of these clips sits on a locked track. */
+export function refuseLocked(editor: Editor, ids: string[]): boolean {
+  if (!ids.length || !ids.every(id => findItem(editor.project, id)?.track.locked)) return false;
+  editor.toast(LOCKED);
+  return true;
+}
+
 export function hasStyle(): boolean {
   return !!styleSource;
 }
@@ -110,7 +117,9 @@ export function pasteStyleToSelection(editor: Editor): void {
     editor.toast("Select the clips to restyle");
     return;
   }
-  if (!editor.apply("Paste style", p => pasteStyle(p, src, ids))) editor.toast("That style does not fit the selected clips");
+  if (refuseLocked(editor, ids)) return;
+  if (pasteStyle(editor.project, src, ids) === editor.project) return editor.toast("That style does not fit the selected clips");
+  editor.apply("Paste style", p => pasteStyle(p, src, ids));
 }
 
 export function rippleDeleteSelection(editor: Editor): void {
@@ -166,6 +175,7 @@ export function freezeAtPlayhead(editor: Editor, id?: string): void {
   const found = findItem(p, pick);
   // Freezing from a clip that does not sit under the playhead (menu on another clip) uses its first frame.
   const at = found && under(found.item) ? t : found?.item.start ?? t;
+  if (refuseLocked(editor, [pick])) return;
   if (!editor.apply("Freeze frame", q => freezeFrame(q, pick, at))) editor.toast("A still needs a video clip");
 }
 
@@ -176,21 +186,24 @@ export function reverseSelection(editor: Editor, ids = editor.selection): void {
 }
 
 export function setSpeedFor(editor: Editor, speed: number, ids = editor.selection): void {
+  if (refuseLocked(editor, ids)) return;
   editor.apply(speed === 1 ? "Normal speed" : `Speed ${speed}x`, p => ids.reduce((q, id) => setSpeed(q, id, speed), p));
 }
 
 export function setSpeedCurveFor(editor: Editor, preset: SpeedPreset, ids = editor.selection): void {
+  if (refuseLocked(editor, ids)) return;
   editor.apply(`Speed curve, ${preset.label}`, p => ids.reduce((q, id) => setSpeedRamp(q, id, preset.keys, preset.id), p));
 }
 
 export function renameItem(editor: Editor, id: string, name: string): void {
   const clean = name.trim();
   const found = findItem(editor.project, id);
-  if (!found || found.item.name === clean) return;
+  if (!found || found.item.name === clean || refuseLocked(editor, [id])) return;
   editor.apply("Rename", p => updateItem(p, id, { name: clean || undefined }));
 }
 
 export function labelItems(editor: Editor, ids: string[], color: string | null): void {
+  if (refuseLocked(editor, ids)) return;
   editor.apply("Colour label", p => setItemColor(p, ids, color));
 }
 
@@ -237,6 +250,7 @@ export function toggleMagnet(editor: Editor): void {
 
 /** Pick a new file for a clip. It keeps its place and as much of its length as the file allows. */
 export async function replaceClip(editor: Editor, id: string): Promise<void> {
+  if (refuseLocked(editor, [id])) return;
   const files = await window.openroll.pickMedia();
   if (!files.length) return;
   const refs = await importFiles(editor, files.slice(0, 1));
@@ -246,5 +260,6 @@ export async function replaceClip(editor: Editor, id: string): Promise<void> {
 }
 
 export function detachAudio(editor: Editor, ids = editor.selection): void {
+  if (refuseLocked(editor, ids)) return;
   timelineHooks.detachAudio?.(editor, ids);
 }

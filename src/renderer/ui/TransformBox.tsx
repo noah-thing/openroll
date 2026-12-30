@@ -50,7 +50,7 @@ export function TransformBox({ editor, width, height }: { editor: Editor; width:
       tick(n => n + 1);
     }
   });
-  if (!found || !width || !onScreen || tool) return null;
+  if (!found || found.track.locked || !width || !onScreen || tool) return null;
   const item = found.item;
   const size = baseSize(project, item);
   if (!size) return null;

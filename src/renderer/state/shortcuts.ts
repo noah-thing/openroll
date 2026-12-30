@@ -32,6 +32,9 @@ function closeDialog(): boolean {
   return true;
 }
 
+/** On a Mac the menu takes these keys before a text field can, so the menu command has to act on the text. */
+const TEXT_COMMANDS: Record<string, string> = { undo: "undo", redo: "redo", "select-all": "selectAll" };
+
 const bindings = COMMANDS.flatMap(c => c.keys.map(k => ({ parsed: parseKeys(k), command: c })));
 
 export function useShortcuts(editor: Editor, hooks: ShortcutHooks): void {
@@ -59,7 +62,8 @@ export function useShortcuts(editor: Editor, hooks: ShortcutHooks): void {
 
     let keyHandledAt = 0;
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
+      // A focused control that used the key, such as a point on a speed curve, has dealt with it.
+      if (e.isComposing || e.defaultPrevented) return;
       if (e.key === "Escape" && !typing(e.target) && closeDialog()) {
         e.preventDefault();
         return;
@@ -95,7 +99,8 @@ export function useShortcuts(editor: Editor, hooks: ShortcutHooks): void {
         live().onHome();
         return;
       }
-      // Menu items arrive even while typing; route them anyway, the user clicked the menu.
+      if (cmd in TEXT_COMMANDS && typing(document.activeElement)) return void document.execCommand(TEXT_COMMANDS[cmd]);
+      // Other menu items arrive even while typing; route them anyway, the user clicked the menu.
       run(cmd);
     });
     return () => {

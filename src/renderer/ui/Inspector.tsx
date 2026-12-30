@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { setSpeed, updateItem } from "../../core/edit";
-import { findItem, type CaptionItem, type Item, type MediaItem, type MediaRef, type Project, type TextItem } from "../../core/project";
+import { setSpeed, setTrack, updateItem } from "../../core/edit";
+import { setFreeze } from "../../core/timeline-edit";
+import { findItem, type CaptionItem, type Item, type MediaItem, type MediaRef, type Project, type TextItem, type Track } from "../../core/project";
 import { useEditor } from "../lib/hooks";
 import { span } from "../lib/format";
 import type { Editor } from "../state/editor";
@@ -25,24 +26,23 @@ export function Inspector({ editor }: { editor: Editor }) {
   const project = useEditor(editor, e => e.project);
   const selection = useEditor(editor, e => e.selection);
   const found = selection.length === 1 ? findItem(project, selection[0]) : null;
-  const item = found?.item;
 
   return (
     <section className="pane insp" aria-label="Inspector">
-      {!item ? (
+      {!found ? (
         selection.length > 1 ? (
           <div className="insp-empty">{selection.length} clips selected. Delete, duplicate or drag them together.</div>
         ) : (
           <ProjectSettings editor={editor} project={project} />
         )
       ) : (
-        <ItemInspector key={item.id} editor={editor} item={item} project={project} />
+        <ItemInspector key={found.item.id} editor={editor} item={found.item} track={found.track} project={project} />
       )}
     </section>
   );
 }
 
-function ItemInspector({ editor, item, project }: { editor: Editor; item: Item; project: Project }) {
+function ItemInspector({ editor, item, track, project }: { editor: Editor; item: Item; track: Track; project: Project }) {
   const media = item.type === "media" ? project.media[item.mediaId] : undefined;
   const tabs: { id: Tab; label: string }[] =
     item.type === "shape"
@@ -69,7 +69,15 @@ function ItemInspector({ editor, item, project }: { editor: Editor; item: Item; 
           </button>
         ))}
       </div>
-      <div className="insp-body">
+      {track.locked && (
+        <div className="insp-locked">
+          <span>{track.name} is locked.</span>
+          <button className="textbtn" onClick={() => editor.apply("Unlock track", p => setTrack(p, track.id, { locked: false }))}>
+            Unlock
+          </button>
+        </div>
+      )}
+      <div className="insp-body" inert={track.locked}>
         <div className="insp-title">
           <b>{name}</b>
           <span className="num">{span(item.duration)}</span>
@@ -146,7 +154,7 @@ function fillEveryClip(editor: Editor, from: MediaItem): void {
   if (!from.fill) return;
   editor.apply("Canvas fill on every clip", p => {
     const next = structuredClone(p);
-    for (const t of next.tracks) for (const i of t.items) if (i.type === "media" && next.media[i.mediaId]?.kind !== "audio") i.fill = structuredClone(from.fill);
+    for (const t of next.tracks) if (!t.locked) for (const i of t.items) if (i.type === "media" && next.media[i.mediaId]?.kind !== "audio") i.fill = structuredClone(from.fill);
     return next;
   });
 }
@@ -182,7 +190,7 @@ function SpeedSection({ editor, item, media }: { editor: Editor; item: MediaItem
       <SpeedCurve editor={editor} item={item} media={media} />
       <Section title="Playback">
         <Toggle label="Reverse" value={!!item.reversed} onChange={v => editor.apply(v ? "Reverse" : "Play forward", p => updateItem(p, item.id, { reversed: v }))} />
-        <Toggle label="Freeze on first frame" value={!!item.freeze} onChange={v => editor.apply(v ? "Freeze frame" : "Unfreeze", p => updateItem(p, item.id, v ? { freeze: true, ramp: undefined } : { freeze: false }))} />
+        <Toggle label="Freeze on first frame" value={!!item.freeze} onChange={v => editor.apply(v ? "Freeze frame" : "Unfreeze", p => setFreeze(p, item.id, v))} />
       </Section>
     </>
   );

@@ -6,6 +6,7 @@ import { checkMissing } from "../state/relink";
 import { useSettings } from "../state/settings";
 import { useAutoAnalysis } from "../state/auto-analyze";
 import { useCaptionOffer } from "../state/caption-offer";
+import { closeCaptions } from "../state/captions";
 import { useAiBackground } from "../state/ai";
 import { useShortcuts } from "../state/shortcuts";
 import { startTemplateDrops } from "../state/templates";
@@ -43,6 +44,7 @@ export function EditorView({ editor, onClose }: { editor: Editor; onClose(): voi
     void checkMissing(editor).then(() => derived.restore(Object.values(editor.project.media)));
   }, [editor, proxyMode]);
   useEffect(() => startTemplateDrops(editor), [editor]);
+  useEffect(() => () => closeCaptions(editor), [editor]);
   useAutoAnalysis(editor, cache);
   useCaptionOffer(editor);
   useAiBackground(editor);

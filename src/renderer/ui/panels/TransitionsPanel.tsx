@@ -4,6 +4,7 @@ import { itemEnd, type Project } from "../../../core/project";
 import { TRANSITIONS } from "../../../engine/shaders";
 import { useEditor } from "../../lib/hooks";
 import type { Editor } from "../../state/editor";
+import { refuseLocked } from "../../state/timeline-actions";
 import { abstractFrames, drawTransition } from "./transition-preview";
 
 const NAMES: Record<string, string> = {
@@ -42,6 +43,7 @@ export function TransitionsPanel({ editor }: { editor: Editor }) {
       editor.toast("Put two clips next to each other on the main track first");
       return;
     }
+    if (refuseLocked(editor, [cut.id])) return;
     editor.apply(kind ? `Add ${NAMES[kind].toLowerCase()}` : "Remove transition", p => setTransition(p, cut.id, kind, 500_000));
   }
 

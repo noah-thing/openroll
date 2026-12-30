@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { readProject } from "../../core/load";
 import type { Project } from "../../core/project";
 import type { FileInfo, RecentProject } from "../../shared/api";
 import { HistoryDialog } from "./HistoryDialog";
@@ -10,6 +9,7 @@ import { InboxButton } from "./Inbox";
 import { SettingsButton } from "./SettingsButton";
 import { useSettings } from "../state/settings";
 import { UNSUPPORTED } from "../state/importer";
+import { loadProjectFile } from "../state/project-file";
 
 interface Props {
   onOpen(project: Project, path: string): void;
@@ -56,7 +56,7 @@ export function Home({ onOpen, onNew }: Props) {
   }, [menu]);
 
   async function open(r: RecentProject) {
-    const read = readProject((await window.openroll.projects.load(r.path)) ?? "");
+    const read = await loadProjectFile(r.path);
     if (read.ok) onOpen(read.project, r.path);
     else setError(`${r.name} could not be opened. ${read.error} Use Restore an earlier version from its menu, or find the backup next to it as ${r.name}.openroll.bak.`);
   }

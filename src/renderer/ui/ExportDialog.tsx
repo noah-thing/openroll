@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { canEncodeVideo } from "mediabunny";
 import { audible } from "../../core/audio-plan";
-import { projectDuration } from "../../core/project";
+import { projectDuration, type Project } from "../../core/project";
 import { estimateBytes, formatInfo, gifFrame, hasNoBackground, type FormatInfo } from "../../engine/export-formats";
 import type { ExportFormat, ExportSettings } from "../../engine/export-protocol";
 import { ipcReason, type ExportProgress } from "../../engine/exporter";
@@ -99,7 +99,7 @@ export function ExportDialog({ editor, onClose }: { editor: Editor; onClose(): v
       at: editor.time,
     };
     // The project is immutable, so holding this reference is a snapshot: edits made while it renders do not reach it.
-    exportQueue.add({ name: p.name, label: info.label, project: p, urls: editor.exportUrls(p), settings, writer, prepare: aiPrep(editor) });
+    exportQueue.add({ name: p.name, label: info.label, project: p, urls: editor.exportUrls(p), settings, writer, prepare: aiPrep(editor, p) });
   }
 
   const active = jobs.filter(j => j.status === "queued" || j.status === "running");
@@ -253,10 +253,11 @@ function even(n: number): number {
 }
 
 /** Background removal re-runs at full quality before a final render; the job waits for it. */
-function aiPrep(editor: Editor) {
+function aiPrep(editor: Editor, project: Project) {
+  // Taken now: by the time a queued job starts the project may be closed, and a fresh manager knows nothing about its clips.
+  const ai = aiFor(editor);
   return async (onProgress: (label: string, done: number, total: number) => void) => {
-    const ai = aiFor(editor);
-    await ai.prepareForExport(onProgress);
+    await ai.prepareForExport(project, onProgress);
     return ai.snapshot();
   };
 }

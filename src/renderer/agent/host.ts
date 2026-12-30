@@ -1,5 +1,4 @@
 import { allCaptions, cuesFromCaptions, toSrt, toVtt } from "../../core/captions";
-import { readProject } from "../../core/load";
 import { applyOps, OpError, type Op } from "../../core/agent/ops";
 import { summarize } from "../../core/agent/summary";
 import { buildScene } from "../../core/scene";
@@ -13,6 +12,7 @@ import { captionService, listenTargets } from "../state/captions";
 import type { Editor } from "../state/editor";
 import { exportQueue } from "../state/export-queue";
 import { importFiles } from "../state/importer";
+import { loadProjectFile } from "../state/project-file";
 import type { MediaCache } from "../state/media-cache";
 import { buildCatalog } from "./catalog";
 import { templateStore, templateSummaries } from "../state/templates";
@@ -53,7 +53,9 @@ async function waitFor<T>(get: () => T | null | undefined, ms: number, what: str
 async function openProject(p: Project, path: string | null): Promise<Editor> {
   if (!agentContext.open) throw new Error("OpenRoll is still starting.");
   const previous = agentContext.editor;
-  if (previous) await previous.save();
+  await previous?.save();
+  if (previous?.saveState === "error") throw new Error(`${previous.project.name} is open and its latest changes could not be saved, so it stays open. Check that its disk is connected and has space.`);
+  previous?.dispose();
   agentContext.open(p, path);
   return waitFor(() => (agentContext.editor && agentContext.editor !== previous && agentContext.editor.player ? agentContext.editor : null), 10_000, "the editor to open");
 }
@@ -75,9 +77,7 @@ const handlers: Record<string, Handler> = {
 
   async "projects.open"(params) {
     const path = String(params.path ?? "");
-    const text = await window.openroll.projects.load(path);
-    if (!text) throw new Error(`Could not read ${path}.`);
-    const read = readProject(text);
+    const read = await loadProjectFile(path);
     if (!read.ok) throw new Error(`${path} could not be opened. ${read.error}`);
     const e = await openProject(read.project, path);
     return summarize(e.project);
@@ -323,7 +323,7 @@ const handlers: Record<string, Handler> = {
       settings: { format: "mp4", width, height, fps, codec, bitrate: Math.round(width * height * fps * bpp * (codec === "hevc" ? 0.6 : 1)), encoder: "hardware", audio: true, transparent: false, at: e.time },
       writer,
       prepare: async onProgress => {
-        await ai.prepareForExport(onProgress);
+        await ai.prepareForExport(p, onProgress);
         return ai.snapshot();
       },
     });

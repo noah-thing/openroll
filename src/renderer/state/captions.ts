@@ -1,7 +1,7 @@
 import { allCaptions, captionsFromWords, isSpread, placeCaptions, type TimedWord } from "../../core/captions";
 import { localAtPlayed } from "../../core/speed";
 import { templateFor, type CaptionChoice } from "../../core/caption-styles";
-import { itemEnd, sourceSpan, SECOND, type MediaItem, type MediaRef, type Micros, type Project } from "../../core/project";
+import { findItem, itemEnd, sourceSpan, SECOND, type MediaItem, type MediaRef, type Micros, type Project } from "../../core/project";
 import type { SpeechModel } from "../../engine/speech-protocol";
 import { derived } from "./derived-media";
 import type { Editor } from "./editor";
@@ -93,11 +93,26 @@ export class CaptionService {
 
   /** Words of a clip in timeline time, from an earlier listen, or null if it has not been heard. */
   heard(item: MediaItem, settings?: Partial<ListenSettings>): TimedWord[] | null {
+    const t = this.transcript(item, settings);
+    return t ? toTimeline(t.words, item) : null;
+  }
+
+  private transcript(item: MediaItem, settings?: Partial<ListenSettings>): Transcript | undefined {
     const span = sourceSpan(item);
-    const t = (this.transcripts.get(item.mediaId) ?? []).find(
+    return (this.transcripts.get(item.mediaId) ?? []).find(
       x => x.from <= item.in && x.to >= item.in + span && (!settings?.model || x.model === settings.model) && (settings?.language === undefined || x.language === settings.language),
     );
-    return t ? toTimeline(t.words, item) : null;
+  }
+
+  /**
+   * A clip that was just listened to, as it is now, with its words where it plays them. Listening
+   * takes a while and the clip may have moved, been trimmed or been deleted, which gives null.
+   */
+  current(then: MediaItem, settings: ListenSettings): { item: MediaItem; words: TimedWord[] } | null {
+    const item = findItem(this.editor.project, then.id)?.item;
+    if (item?.type !== "media" || item.mediaId !== then.mediaId || item.reversed || item.freeze) return null;
+    const words = this.transcript(then, settings)?.words;
+    return words ? { item, words: toTimeline(words, item) } : null;
   }
 
   /** Listen to the clips, remember what was said, and return each clip's words in timeline time. */
@@ -170,12 +185,13 @@ export class CaptionService {
     }
     const heard = await this.listen(targets, settings);
     if (!heard) return false;
-    const items = targets.flatMap(({ item }) => captionsFromWords(heard.get(item.id) ?? [], templateFor(choice, this.editor.project)));
+    const clips = targets.flatMap(({ item }) => this.current(item, settings) ?? []);
+    const items = clips.flatMap(({ item, words }) => captionsFromWords(words, templateFor(choice, this.editor.project), { until: itemEnd(item) }));
     if (!items.length) {
       this.editor.toast("No speech found");
       return true;
     }
-    const spans = targets.map(({ item }) => ({ from: item.start, to: itemEnd(item) }));
+    const spans = clips.map(({ item }) => ({ from: item.start, to: itemEnd(item) }));
     this.editor.apply("Generate captions", p => placeCaptions(p, items, spans));
     this.editor.toast(`Added ${items.length} captions`, { undo: true });
     return true;
@@ -205,6 +221,7 @@ export class CaptionService {
   }
 
   dispose(): void {
+    this.cancel();
     this.speech.dispose();
     this.listeners.clear();
   }
@@ -248,4 +265,10 @@ export function captionService(editor: Editor): CaptionService {
     services.set(editor, s);
   }
   return s;
+}
+
+/** Stops listening when the project closes. */
+export function closeCaptions(editor: Editor): void {
+  services.get(editor)?.dispose();
+  services.delete(editor);
 }

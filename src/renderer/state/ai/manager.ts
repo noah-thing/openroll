@@ -1,5 +1,5 @@
 import { buildCorrection, floats, localTime, pack, planReframe, unpack, wantsStabilize, type CameraPath, type SubjectSample } from "../../../core/ai";
-import { findItem, sourceSpan, sourceTime, type MediaItem, type MediaRef, type Micros } from "../../../core/project";
+import { findItem, sourceSpan, sourceTime, type MediaItem, type MediaRef, type Micros, type Project } from "../../../core/project";
 import { fitSize } from "../../../core/scene";
 import type { AiEvent, AiRequest, AiSync, MatteTrack } from "../../../engine/ai/protocol";
 import type { Editor } from "../editor";
@@ -64,6 +64,9 @@ export class AiManager {
   private lastPlayer: unknown = null;
   private lastSettings: { width: number; height: number } | null = null;
   private unsubscribe: () => void;
+  private disposed = false;
+  /** Exports waiting for sharper cutouts right now. */
+  private refining = 0;
   version = 0;
 
   constructor(private editor: Editor) {
@@ -336,8 +339,7 @@ export class AiManager {
   }
 
   /** Sharper mattes for the final render. Waits for them, reporting how far along it is. */
-  async prepareForExport(onProgress: (label: string, done: number, total: number) => void): Promise<void> {
-    const p = this.editor.project;
+  async prepareForExport(p: Project, onProgress: (label: string, done: number, total: number) => void): Promise<void> {
     const wanted: { media: MediaRef; from: number; to: number }[] = [];
     for (const [key, have] of this.covers) {
       if (!key.startsWith("cutout:") || have.quality === "best") continue;
@@ -345,16 +347,19 @@ export class AiManager {
       if (media && media.kind === "video") wanted.push({ media, from: have.from, to: have.to });
     }
     let done = 0;
-    for (const w of wanted) {
-      onProgress("Refining cutouts", done, wanted.length);
-      const file = await this.fileFor("cutout", w.media, w.from, w.to, "best");
-      const cached = await window.openroll.cache.get(file).catch(() => null);
-      if (cached && (await this.install("cutout", w.media, w.from, w.to, "best", new Uint8Array(cached)))) {
+    this.refining++;
+    try {
+      for (const w of wanted) {
+        onProgress("Refining cutouts", done, wanted.length);
+        const file = await this.fileFor("cutout", w.media, w.from, w.to, "best");
+        const cached = await window.openroll.cache.get(file).catch(() => null);
+        const installed = cached && (await this.install("cutout", w.media, w.from, w.to, "best", new Uint8Array(cached)));
+        if (!installed) await this.runJob("cutout", w.media, w.from, w.to, "best");
         done++;
-        continue;
       }
-      await this.runJob("cutout", w.media, w.from, w.to, "best");
-      done++;
+    } finally {
+      this.refining--;
+      if (this.disposed) this.stopWorker();
     }
     onProgress("Refining cutouts", wanted.length, wanted.length);
   }
@@ -392,6 +397,7 @@ export class AiManager {
     const item = hit.item;
     const media = p.media[item.mediaId];
     if (!media || media.kind === "audio") return { found: false, problem: "Reframing needs a video or image clip." };
+    if (hit.track.locked) return { found: false, problem: "That clip is on a locked track. Unlock it first." };
     const [from, to] = media.kind === "image" ? [0, 0.04] : sourceWindow(item, media);
     this.setStatus("reframe", media.id, { state: "queued", progress: 0, label: "Waiting" });
     let subject: { samples: SubjectSample[]; found: number } | undefined;
@@ -412,7 +418,7 @@ export class AiManager {
     this.editor.apply("Auto reframe", pr => {
       const next = structuredClone(pr);
       const target = findItem(next, itemId);
-      if (!target || target.item.type !== "media") return pr;
+      if (!target || target.track.locked || target.item.type !== "media") return pr;
       const it = target.item;
       const keys = { ...(it.keyframes ?? {}) };
       if (still) {
@@ -463,10 +469,17 @@ export class AiManager {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.unsubscribe();
+    this.stopWorker();
+    this.listeners.clear();
+  }
+
+  /** An export that was queued before the project closed may still be waiting for the worker. */
+  private stopWorker(): void {
+    if (this.refining) return;
     this.worker?.terminate();
     this.worker = null;
-    this.listeners.clear();
   }
 }
 

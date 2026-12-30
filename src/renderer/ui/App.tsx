@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { readProject } from "../../core/load";
 import { createProject, type Project } from "../../core/project";
 import { Editor } from "../state/editor";
 import { importFiles } from "../state/importer";
+import { loadProjectFile } from "../state/project-file";
 import { startSettings } from "../state/settings";
 import { openEvents, type OpenRequest } from "../state/smart-events";
 import { importLut } from "../state/lut-import";
@@ -42,6 +42,7 @@ export function App() {
       const { project, path, note } = (ev as CustomEvent<OpenRequest>).detail;
       void (async () => {
         await editor?.save();
+        if (editor?.saveState === "error" && !(await window.openroll.confirmUnsaved())) return;
         editor?.dispose();
         const next = open(project, path);
         if (note) next.toast(note);
@@ -53,7 +54,7 @@ export function App() {
 
   const reopen = useCallback(
     async (n: SessionNotice, recovered: boolean) => {
-      const read = readProject((await window.openroll.projects.load(n.path)) ?? "");
+      const read = await loadProjectFile(n.path);
       if (read.ok) {
         const e = open(read.project, n.path);
         if (recovered) e.toast("OpenRoll hit a problem and reopened your project");

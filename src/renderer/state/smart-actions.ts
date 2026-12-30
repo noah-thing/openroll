@@ -10,6 +10,7 @@ import { recall } from "../ui/captions/CaptionsPanel";
 import { TEXT_PRESETS, textFromPreset } from "../ui/panels/text-presets";
 import { captionService, listenTargets } from "./captions";
 import type { Editor } from "./editor";
+import { refuseLocked } from "./timeline-actions";
 
 const LISTENING = "OpenRoll is already listening. Try again when it finishes.";
 
@@ -51,6 +52,7 @@ export function addTransition(editor: Editor, kind: string, name: string): void 
     editor.toast("Put two clips next to each other on the main track first");
     return;
   }
+  if (refuseLocked(editor, [id])) return;
   editor.apply(`Add ${name.toLowerCase()}`, p => setTransition(p, id, kind, 500_000));
 }
 
@@ -60,6 +62,7 @@ export function setLayout(editor: Editor, layout: Layout, label: string): void {
     editor.toast("Select a video clip first");
     return;
   }
+  if (refuseLocked(editor, [id])) return;
   editor.apply(label, p => applyLayout(p, id, layout));
 }
 
@@ -74,7 +77,7 @@ export async function generateCaptions(editor: Editor): Promise<void> {
 export async function removeSilences(editor: Editor, options: Partial<CutOptions> = {}): Promise<void> {
   const service = captionService(editor);
   const main = mainTrack(editor.project);
-  const item = (main.items.find(i => editor.selection.includes(i.id)) ?? (main.items.length === 1 ? main.items[0] : undefined)) as (typeof main.items)[number] | undefined;
+  let item = (main.items.find(i => editor.selection.includes(i.id)) ?? (main.items.length === 1 ? main.items[0] : undefined)) as (typeof main.items)[number] | undefined;
   if (!item || item.type !== "media") {
     editor.toast("Select a clip on the main track that has speech in it");
     return;
@@ -89,10 +92,11 @@ export async function removeSilences(editor: Editor, options: Partial<CutOptions
   let words = service.heard(item, settings) ?? service.fromCaptions(item);
   if (!words) {
     if (service.busy) return editor.toast(LISTENING);
-    const heard = await service.listen([{ item, media }], settings);
-    words = heard?.get(item.id) ?? null;
+    if (!(await service.listen([{ item, media }], settings))) return;
+    const now = service.current(item, settings);
+    if (!now || !mainTrack(editor.project).items.some(i => i.id === now.item.id)) return;
+    ({ item, words } = now);
   }
-  if (!words) return;
   const plan = planCuts(words, { from: item.start, to: itemEnd(item) }, { ...options, language: settings.language ?? service.spokenLanguage(item) ?? undefined });
   if (!plan.ranges.length) {
     editor.toast("Nothing to remove");

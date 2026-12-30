@@ -5,6 +5,7 @@ import { findItem, itemEnd, type CaptionItem } from "../../../core/project";
 import { useEditor, useFrame } from "../../lib/hooks";
 import { shortTime } from "../../lib/format";
 import type { Editor } from "../../state/editor";
+import { LOCKED } from "../../state/timeline-actions";
 import { Icon } from "../kit/Icon";
 
 const collapse = (s: string) => s.trim().split(/\s+/).filter(Boolean).join(" ");
@@ -14,7 +15,10 @@ export function Transcript({ editor }: { editor: Editor }) {
   const selection = useEditor(editor, e => e.selection);
   const [query, setQuery] = useState("");
   const [now, setNow] = useState(-1);
+  /** The line being typed in, which stays listed even when it no longer matches the search. */
+  const [editing, setEditing] = useState<string | null>(null);
   const list = useMemo(() => allCaptions(project).sort((a, b) => a.start - b.start), [project]);
+  const locked = useMemo(() => new Set(project.tracks.filter(t => t.locked).flatMap(t => t.items.map(i => i.id))), [project]);
   const rows = useRef(new Map<string, HTMLElement>());
 
   // The row under the playhead; only a change of row costs a render.
@@ -31,7 +35,7 @@ export function Transcript({ editor }: { editor: Editor }) {
   }, [activeId, editor]);
 
   const q = query.trim().toLowerCase();
-  const shown = q ? list.filter(c => captionText(c).toLowerCase().includes(q)) : list;
+  const shown = q ? list.filter(c => c.id === editing || captionText(c).toLowerCase().includes(q)) : list;
 
   if (!list.length)
     return <p className="cap-empty">Captions you make or import show up here, with their times. Click a line to jump to it.</p>;
@@ -44,7 +48,7 @@ export function Transcript({ editor }: { editor: Editor }) {
       </label>
       <ol>
         {shown.map(c => (
-          <Row key={c.id} editor={editor} item={c} active={c.id === activeId} selected={selection.includes(c.id)} query={q} register={el => (el ? rows.current.set(c.id, el) : rows.current.delete(c.id))} />
+          <Row key={c.id} editor={editor} item={c} locked={locked.has(c.id)} active={c.id === activeId} selected={selection.includes(c.id)} query={q} onEditing={on => setEditing(on ? c.id : null)} register={el => (el ? rows.current.set(c.id, el) : rows.current.delete(c.id))} />
         ))}
       </ol>
       {!shown.length && <p className="cap-empty">No captions say that.</p>}
@@ -52,7 +56,7 @@ export function Transcript({ editor }: { editor: Editor }) {
   );
 }
 
-function Row({ editor, item, active, selected, query, register }: { editor: Editor; item: CaptionItem; active: boolean; selected: boolean; query: string; register(el: HTMLElement | null): void }) {
+function Row({ editor, item, locked, active, selected, query, onEditing, register }: { editor: Editor; item: CaptionItem; locked: boolean; active: boolean; selected: boolean; query: string; onEditing(on: boolean): void; register(el: HTMLElement | null): void }) {
   const joined = captionText(item);
   const [draft, setDraft] = useState(joined);
   useEffect(() => setDraft(d => (collapse(d) === joined ? d : joined)), [joined]);
@@ -77,10 +81,16 @@ function Row({ editor, item, active, selected, query, register }: { editor: Edit
       </button>
       <input
         value={draft}
+        readOnly={locked}
+        title={locked ? LOCKED : undefined}
         aria-label={`Caption at ${shortTime(item.start)}`}
-        onFocus={() => editor.select([item.id])}
+        onFocus={() => {
+          onEditing(true);
+          editor.select([item.id]);
+        }}
         onChange={e => change(e.target.value)}
         onBlur={() => {
+          onEditing(false);
           editor.endGroup();
           if (!collapse(draft)) editor.apply("Delete caption", p => deleteItems(p, [item.id]));
         }}

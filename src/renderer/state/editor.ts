@@ -1,6 +1,7 @@
-import { History } from "../../core/history";
+import { History, type Entry } from "../../core/history";
+import { sameProject } from "../../core/same";
 import { deleteItems, duplicateItems, split } from "../../core/edit";
-import { createProject, findItem, itemEnd, type MediaRef, type Micros, type Project } from "../../core/project";
+import { createProject, findEditable, findItem, itemEnd, type MediaRef, type Micros, type Project } from "../../core/project";
 import { Player } from "../../engine/player";
 import { derived } from "./derived-media";
 import { LOCKED } from "./timeline-actions";
@@ -11,6 +12,8 @@ export interface Toast {
   id: number;
   message: string;
   undo?: boolean;
+  /** The step the undo button takes back. The button goes away once that is no longer the latest one. */
+  step?: Entry | null;
   tone?: "error";
   /** A button on the toast, e.g. offering to reframe clips. */
   action?: { label: string; run(): void };
@@ -46,6 +49,8 @@ export class Editor {
   private writing: Promise<void> | null = null;
   private toastId = 0;
   private stopDerived: (() => void) | null = null;
+  /** The screen moved on. A job that finishes late must not save its old copy over newer edits. */
+  private closed = false;
 
   constructor(project?: Project, path: string | null = null) {
     this.project = project ?? createProject();
@@ -104,9 +109,11 @@ export class Editor {
    * call `endGroup()` when the gesture ends.
    */
   apply(label: string, fn: (p: Project) => Project, group?: string): boolean {
+    if (this.closed) return false;
     const before = this.project;
     const next = fn(before);
-    if (next === before) return false;
+    // A trim against the end of the footage or a slider let go where it was is not a step to undo.
+    if (sameProject(before, next)) return false;
     this.history.push(before, label, group);
     this.commit(next);
     return true;
@@ -118,7 +125,7 @@ export class Editor {
    */
   annotateMedia(id: string, patch: Partial<MediaRef>): void {
     const m = this.project.media[id];
-    if (!m) return;
+    if (!m || this.closed) return;
     this.commit({ ...this.project, media: { ...this.project.media, [id]: { ...m, ...patch } } });
   }
 
@@ -212,8 +219,9 @@ export class Editor {
 
   deleteSelection(): void {
     if (!this.selection.length) return;
-    const n = this.selection.length;
-    if (this.apply(n === 1 ? "Delete clip" : `Delete ${n} clips`, p => deleteItems(p, this.selection))) {
+    const ids = this.selection.filter(id => findEditable(this.project, id));
+    const n = ids.length;
+    if (n && this.apply(n === 1 ? "Delete clip" : `Delete ${n} clips`, p => deleteItems(p, ids))) {
       this.selection = [];
       this.toast(n === 1 ? "Clip deleted" : `${n} clips deleted`, { undo: true });
     } else this.toast(LOCKED);
@@ -228,7 +236,7 @@ export class Editor {
   }
 
   toast(message: string, opts: Omit<Toast, "id" | "message"> = {}): void {
-    const t: Toast = { id: ++this.toastId, message, ...opts };
+    const t: Toast = { id: ++this.toastId, message, ...opts, ...(opts.undo ? { step: this.history.last } : {}) };
     const crowded = this.toasts.slice(0, -2);
     this.toasts = [...this.toasts.slice(-2), t];
     this.emit();
@@ -309,6 +317,7 @@ export class Editor {
   dispose(): void {
     this.stopDerived?.();
     void this.save();
+    this.closed = true;
     this.player = null;
     this.listeners.clear();
   }

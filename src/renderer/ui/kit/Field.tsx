@@ -19,7 +19,7 @@ interface SliderProps {
   onCommit?(): void;
 }
 
-/** Label, track and a number you can drag or type into. Double click resets. */
+/** Label, track and a number you can drag or type into. Double click on the label or track resets. */
 export function Slider({ label, value, min, max, step = 1, unit = "", reset, format, parse, lead, onChange, onCommit }: SliderProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [typing, setTyping] = useState(false);
@@ -66,13 +66,17 @@ export function Slider({ label, value, min, max, step = 1, unit = "", reset, for
     el.addEventListener("pointerup", up);
   }
 
+  const toReset = () => reset !== undefined && (onChange(reset), onCommit?.());
+
   return (
-    <div className="field" onDoubleClick={() => reset !== undefined && (onChange(reset), onCommit?.())}>
+    <div className="field">
       <span className="field-label">
         {lead}
-        <span className="field-label-text">{label}</span>
+        <span className="field-label-text" onDoubleClick={toReset}>
+          {label}
+        </span>
       </span>
-      <div className="slider" ref={trackRef} onPointerDown={down}>
+      <div className="slider" ref={trackRef} onPointerDown={down} onDoubleClick={toReset}>
         <span className="slider-track" />
         <span className="slider-fill" style={{ width: `${p * 100}%` }} />
         <span className="slider-knob" style={{ left: `${p * 100}%` }} />
@@ -86,7 +90,9 @@ export function Slider({ label, value, min, max, step = 1, unit = "", reset, for
           onBlur={e => {
             const typed = parseFloat(e.currentTarget.value.replace(",", "."));
             const v = parse ? parse(typed) : typed;
-            if (!Number.isNaN(v)) {
+            // Looking at a number is not setting it: that would flatten a speed curve or add a key.
+            const changed = e.currentTarget.value !== e.currentTarget.defaultValue;
+            if (changed && !Number.isNaN(v)) {
               onChange(parse ? Math.min(max, Math.max(min, v)) : clampStep(v));
               onCommit?.();
             }

@@ -29,22 +29,22 @@ const EDGE_ZONE = 56;
 
 type Gesture =
   | { kind: "move"; ids: string[]; leadId: string; origin: Project; grab: Micros; preview: Project; floatT: Micros; floatY: number; moved: boolean; collapse?: string }
-  | { kind: "trim"; id: string; edge: Edge; ripple: boolean; origin: Project; startX: number; preview: Project; moved: boolean }
-  | { kind: "roll"; leftId: string; rightId: string; origin: Project; startX: number; preview: Project; moved: boolean }
-  | { kind: "slip"; id: string; origin: Project; startX: number; preview: Project; moved: boolean }
-  | { kind: "marker"; id: string; origin: Project; startX: number; preview: Project; moved: boolean }
+  | { kind: "trim"; id: string; edge: Edge; ripple: boolean; origin: Project; startX: number; from: Micros; preview: Project; moved: boolean }
+  | { kind: "roll"; leftId: string; rightId: string; origin: Project; startX: number; from: Micros; preview: Project; moved: boolean }
+  | { kind: "slip"; id: string; origin: Project; startX: number; from: Micros; preview: Project; moved: boolean }
+  | { kind: "marker"; id: string; origin: Project; startX: number; from: Micros; preview: Project; moved: boolean }
   | { kind: "resize"; id: string; origin: Project; startY: number; startH: number; preview: Project }
   | { kind: "reorder"; id: string; to: number; line: number }
   | { kind: "marquee"; x0: number; y0: number; x1: number; y1: number; base: string[]; additive: boolean; moved: boolean }
   | { kind: "range"; which: "in" | "out" }
   | { kind: "scrub" };
 
-/**
- * A drag previews from the project as it was at pointer down. File analysis can finish
- * mid drag and only touches the media list, so keep that instead of rolling it back.
- */
+/** Whether the timeline is still the one the drag began on. File analysis can finish mid drag, but only touches the media list. */
+const untouched = (g: { origin: Project }, current: Project) => current.tracks === g.origin.tracks && current.markers === g.origin.markers;
+
+/** The edit a drag ends in. A delete, an undo or an AI edit made meanwhile wins over the drag. */
 function settle(g: { origin: Project; preview: Project }): (current: Project) => Project {
-  return current => (current !== g.origin && current.tracks === g.origin.tracks ? { ...g.preview, media: current.media } : g.preview);
+  return current => (untouched(g, current) ? { ...current, tracks: g.preview.tracks, markers: g.preview.markers } : current);
 }
 
 function previewOf(g: Gesture | null): Project | null {
@@ -91,11 +91,13 @@ export function Timeline({ editor, cache }: { editor: Editor; cache: MediaCache 
   const contentW = Math.max(view.width, (duration / 1e6) * pps + view.width * 0.6);
   const contentH = Math.max((boxes.at(-1)?.top ?? RULER_H) + (boxes.at(-1)?.height ?? 0) + 40, 0);
 
-  const tAt = useCallback((clientX: number) => {
+  /** Time under a screen x, below zero left of the start. Drags measure with it, so they keep up when the view scrolls or zooms under the pointer. */
+  const timeUnder = useCallback((clientX: number) => {
     const el = scrollRef.current!;
     const r = el.getBoundingClientRect();
-    return Math.max(0, ((clientX - r.left - HEAD_W + el.scrollLeft) / ppsRef.current) * 1e6);
+    return Math.round(((clientX - r.left - HEAD_W + el.scrollLeft) / ppsRef.current) * 1e6);
   }, []);
+  const tAt = useCallback((clientX: number) => Math.max(0, timeUnder(clientX)), [timeUnder]);
   const yAt = (clientY: number) => {
     const el = scrollRef.current!;
     return clientY - el.getBoundingClientRect().top + el.scrollTop;
@@ -295,16 +297,16 @@ export function Timeline({ editor, cache }: { editor: Editor; cache: MediaCache 
       const left = edge === "end" ? item : sorted.find(i => itemEnd(i) === item.start);
       const right = edge === "end" ? sorted.find(i => i.start === itemEnd(item)) : item;
       if (left && right) {
-        start({ kind: "roll", leftId: left.id, rightId: right.id, origin, startX: e.clientX, preview: origin, moved: false });
+        start({ kind: "roll", leftId: left.id, rightId: right.id, origin, startX: e.clientX, from: timeUnder(e.clientX), preview: origin, moved: false });
         return;
       }
     }
     if (edge) {
-      start({ kind: "trim", id: item.id, edge, ripple: rippleTrimming, origin, startX: e.clientX, preview: origin, moved: false });
+      start({ kind: "trim", id: item.id, edge, ripple: rippleTrimming, origin, startX: e.clientX, from: timeUnder(e.clientX), preview: origin, moved: false });
       return;
     }
     if (e.altKey && item.type === "media" && !item.freeze && origin.media[item.mediaId]?.kind !== "image") {
-      start({ kind: "slip", id: item.id, origin, startX: e.clientX, preview: origin, moved: false });
+      start({ kind: "slip", id: item.id, origin, startX: e.clientX, from: timeUnder(e.clientX), preview: origin, moved: false });
       return;
     }
     const ids = !additive && selection.includes(item.id) && selection.length > 1 ? selection : [item.id];
@@ -335,13 +337,14 @@ export function Timeline({ editor, cache }: { editor: Editor; cache: MediaCache 
     e.stopPropagation();
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     pointer.current = { x: e.clientX, y: e.clientY, meta: false };
-    start({ kind: "marker", id: m.id, origin: editor.project, startX: e.clientX, preview: editor.project, moved: false });
+    start({ kind: "marker", id: m.id, origin: editor.project, startX: e.clientX, from: timeUnder(e.clientX), preview: editor.project, moved: false });
   }
 
   function beginRange(e: React.PointerEvent, which: "in" | "out") {
     if (e.button !== 0) return;
     e.stopPropagation();
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    pointer.current = { x: e.clientX, y: e.clientY, meta: false };
     start({ kind: "range", which });
   }
 
@@ -349,6 +352,7 @@ export function Timeline({ editor, cache }: { editor: Editor; cache: MediaCache 
     if (e.button !== 0) return;
     e.stopPropagation();
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    pointer.current = { x: e.clientX, y: e.clientY, meta: false };
     start({ kind: "resize", id: box.track.id, origin: editor.project, startY: e.clientY, startH: box.height, preview: editor.project });
   }
 
@@ -402,7 +406,7 @@ export function Timeline({ editor, cache }: { editor: Editor; cache: MediaCache 
       case "trim": {
         if (!g.moved && Math.abs(cx - g.startX) < 2) return;
         const item = findItem(g.origin, g.id)!.item;
-        let delta = ((cx - g.startX) / per) * 1e6;
+        let delta = timeUnder(cx) - g.from;
         const edgeT = g.edge === "start" ? item.start + delta : itemEnd(item) + delta;
         const s = meta ? { shift: 0, at: null } : snap([edgeT], points([g.id]), tol());
         delta += s.shift;
@@ -414,7 +418,7 @@ export function Timeline({ editor, cache }: { editor: Editor; cache: MediaCache 
       case "roll": {
         if (!g.moved && Math.abs(cx - g.startX) < 2) return;
         const left = findItem(g.origin, g.leftId)!.item;
-        let delta = ((cx - g.startX) / per) * 1e6;
+        let delta = timeUnder(cx) - g.from;
         const s = meta ? { shift: 0, at: null } : snap([itemEnd(left) + delta], points([g.leftId, g.rightId]), tol());
         delta += s.shift;
         setSnapAt(s.at);
@@ -424,20 +428,20 @@ export function Timeline({ editor, cache }: { editor: Editor; cache: MediaCache 
       case "slip": {
         if (!g.moved && Math.abs(cx - g.startX) < 2) return;
         // Dragging right pulls the footage right, which shows earlier source.
-        const delta = (-(cx - g.startX) / per) * 1e6;
-        setGesture({ ...g, preview: slip(g.origin, g.id, Math.round(delta)), moved: true });
+        setGesture({ ...g, preview: slip(g.origin, g.id, g.from - timeUnder(cx)), moved: true });
         return;
       }
       case "marker": {
         if (!g.moved && Math.abs(cx - g.startX) < 3) return;
         const m = g.origin.markers.find(x => x.id === g.id)!;
-        let t = m.t + ((cx - g.startX) / per) * 1e6;
+        let t = m.t + timeUnder(cx) - g.from;
         const s = meta ? { shift: 0 } : snap([t], snapPoints(g.origin, editor.time, new Set()).filter(p => p !== m.t), tol());
-        t = Math.max(0, t + s.shift);
+        t = Math.max(0, Math.round(t + s.shift));
         setGesture({ ...g, preview: updateMarker(g.origin, g.id, { t }), moved: true });
         return;
       }
       case "resize": {
+        if (g.preview === g.origin && Math.abs(cy - g.startY) < 2) return;
         setGesture({ ...g, preview: setTrackHeight(g.origin, g.id, g.startH + (cy - g.startY)) });
         return;
       }
@@ -459,7 +463,7 @@ export function Timeline({ editor, cache }: { editor: Editor; cache: MediaCache 
         const first = Math.min(...group.map(i => i.start));
         const last = Math.max(...group.map(i => itemEnd(i)));
         const s = meta ? { shift: 0, at: null } : snap([first + dt, last + dt], points(g.ids), tol());
-        dt += s.shift;
+        dt = Math.round(dt + s.shift);
         if (!g.moved && Math.abs(dt) < (3 / per) * 1e6 && Math.abs(yAt(cy) - g.floatY) < DRAG_PX) return;
         setSnapAt(s.at);
         const leadTrack = findItem(g.origin, g.leadId)!.track;
@@ -484,13 +488,18 @@ export function Timeline({ editor, cache }: { editor: Editor; cache: MediaCache 
     update();
   }
 
-  function finish(e?: React.PointerEvent) {
-    const g = gref.current;
+  function abandon() {
     setGesture(null);
     setSnapAt(null);
     stopAuto();
+  }
+
+  function finish(e: React.PointerEvent) {
+    // A busy page can get the release before the last move, or without any move at all.
+    if (e.clientX !== pointer.current.x || e.clientY !== pointer.current.y) onPointerMove(e);
+    const g = gref.current;
+    abandon();
     if (!g) return;
-    if (e) pointer.current = { x: e.clientX, y: e.clientY, meta: e.metaKey || e.ctrlKey };
     switch (g.kind) {
       case "move":
         if (g.moved) editor.apply(g.ids.length > 1 ? "Move clips" : "Move clip", settle(g));
@@ -525,15 +534,19 @@ export function Timeline({ editor, cache }: { editor: Editor; cache: MediaCache 
     }
   }
 
+  // An edit from elsewhere, such as Delete or an AI tool, leaves a drag holding clips that are no longer there.
+  useEffect(() => {
+    const g = gref.current;
+    if (g && "origin" in g && !untouched(g, project)) abandon();
+  }, [project]);
+
   // Escape abandons a drag and leaves the project as it was.
   useEffect(() => {
     if (!gesture || gesture.kind === "scrub") return;
     const esc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.stopPropagation();
-      setGesture(null);
-      setSnapAt(null);
-      stopAuto();
+      abandon();
     };
     window.addEventListener("keydown", esc, true);
     return () => window.removeEventListener("keydown", esc, true);
@@ -701,7 +714,7 @@ export function Timeline({ editor, cache }: { editor: Editor; cache: MediaCache 
         ref={scrollRef}
         onPointerMove={onPointerMove}
         onPointerUp={finish}
-        onPointerCancel={finish}
+        onPointerCancel={abandon}
         onDragOver={onDragOver}
         onDragLeave={e => e.currentTarget === e.target && setDropHint(null)}
         onDrop={onDrop}

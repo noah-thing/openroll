@@ -3,6 +3,7 @@ import { FILTER_GROUPS, FILTERS } from "../../../core/look/filters";
 import { useEditor } from "../../lib/hooks";
 import type { Editor } from "../../state/editor";
 import { importLut } from "../../state/lut-import";
+import { refuseLocked } from "../../state/timeline-actions";
 import { Icon } from "../kit/Icon";
 import { Slider } from "../kit/Field";
 import { LookCard } from "./LookCard";
@@ -24,6 +25,7 @@ export function FiltersPanel({ editor }: { editor: Editor }) {
       editor.toast("Select a clip first");
       return;
     }
+    if (refuseLocked(editor, [target.item.id])) return;
     const keep = id && current ? current.amount : 1;
     editor.apply(id ? "Add filter" : "Remove filter", p => setFilter(p, target.item.id, id, keep));
     if (!selection.includes(target.item.id)) editor.select([target.item.id]);
@@ -65,7 +67,7 @@ export function FiltersPanel({ editor }: { editor: Editor }) {
               max={100}
               unit="%"
               reset={100}
-              onChange={v => editor.apply("Filter strength", p => setFilter(p, target!.item.id, current.id, v / 100), `${target!.item.id}:filter-amount`)}
+              onChange={v => refuseLocked(editor, [target!.item.id]) || editor.apply("Filter strength", p => setFilter(p, target!.item.id, current.id, v / 100), `${target!.item.id}:filter-amount`)}
               onCommit={() => editor.endGroup()}
             />
           </div>
